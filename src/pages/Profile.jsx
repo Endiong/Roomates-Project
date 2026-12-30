@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { roommates, roommateThemes } from '../data/roommates';
 import { useAuth } from '../context/AuthContext';
-import { setProfile, addProfileNote, getProfileNotes, deleteProfileNote } from '../firebase/db';
+import { setProfile, getProfileOverrides, addProfileNote, getProfileNotes, deleteProfileNote } from '../firebase/db';
 import { uploadPhoto } from '../firebase/storage';
 
 // ── NOTE TEMPLATES ─────────────────────
@@ -144,25 +144,29 @@ export default function Profile() {
     setCustomNote(roommate?.finalNote || '');
     setCustomQuote(roommate?.quote || '');
     window.scrollTo(0, 0);
+    if (!currentUser) {
+      setPeerNotes([]);
+      setLoadingOverrides(false);
+      return;
+    }
+    setLoadingOverrides(true);
     getProfileNotes(id).then(setPeerNotes).catch(console.error);
-    // Load saved theme colour and data overrrides from Firestore
-    import('../firebase/db').then(({ getProfileOverrides }) => {
-      getProfileOverrides(id).then(data => {
-        if (data) {
-          if (data.themeColor) setThemeColor(data.themeColor);
-          if (data.bgPattern) setBgPattern(data.bgPattern);
-          if (data.avatar) setProfileImg(data.avatar);
-          if (data.finalNote) setCustomNote(data.finalNote);
-          if (data.quote) setCustomQuote(data.quote);
-          if (data.roomVibe) setCustomRoomVibe(data.roomVibe);
-          if (data.redFlags) setRedFlags(data.redFlags);
-          if (data.greenFlags) setGreenFlags(data.greenFlags);
-          if (data.todoList) setTodoList(data.todoList);
-          if (data.personalityChips) setPersonalityChips(data.personalityChips);
-        }
-      }).catch(() => { }).finally(() => setLoadingOverrides(false));
-    });
-  }, [id, roommate]);
+    // Load saved theme colour and data overrides from Firestore
+    getProfileOverrides(id).then(data => {
+      if (data) {
+        if (data.themeColor) setThemeColor(data.themeColor);
+        if (data.bgPattern) setBgPattern(data.bgPattern);
+        if (data.avatar) setProfileImg(data.avatar);
+        if (data.finalNote) setCustomNote(data.finalNote);
+        if (data.quote) setCustomQuote(data.quote);
+        if (data.roomVibe) setCustomRoomVibe(data.roomVibe);
+        if (data.redFlags) setRedFlags(data.redFlags);
+        if (data.greenFlags) setGreenFlags(data.greenFlags);
+        if (data.todoList) setTodoList(data.todoList);
+        if (data.personalityChips) setPersonalityChips(data.personalityChips);
+      }
+    }).catch(() => { }).finally(() => setLoadingOverrides(false));
+  }, [id, roommate, currentUser]);
 
   if (!roommate) {
     return (

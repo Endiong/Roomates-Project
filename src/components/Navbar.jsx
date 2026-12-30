@@ -240,11 +240,11 @@ export default function Navbar() {
           top: '3rem',
           left: 0,
           right: 0,
-          background: 'rgba(254,252,203,0.98)',
-          backdropFilter: 'blur(20px)',
-          boxShadow: '0 16px 40px rgba(57,57,27,0.15)',
+          background: 'var(--surface-bright)',
+          boxShadow: '0 16px 40px rgba(57,57,27,0.1)',
           zIndex: 99,
-          borderBottom: '1px solid rgba(189,187,146,0.3)',
+          borderBottom: '1px solid rgba(189,187,146,0.2)',
+          borderTop: '1px solid rgba(189,187,146,0.1)',
         }}>
           <nav style={{ padding: '0.75rem 1rem', display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
             {links.map(link => (

@@ -1,41 +1,35 @@
-// Auth helpers — nickname + 4-digit PIN stored in Firestore
-// Users collection: /users/{roommateId} → { nickname, pinHash, roommateId }
+// Firebase Authentication helpers — keeps the nickname + PIN UX backed by real Firebase Auth
+// Users collection: /users/{uid} → { roommateId, nickname, displayNickname, role, createdAt, updatedAt }
 
-import { db } from './config';
+import { auth, db } from './config';
 import {
-  doc,
-  getDoc,
-  setDoc,
-  updateDoc,
-} from 'firebase/firestore';
+  signInWithEmailAndPassword,
+  signOut,
+  updatePassword,
+  onAuthStateChanged,
+} from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
 
-// Simple PIN hash (not cryptographic — fine for a private friend app)
-export function hashPin(pin) {
-  let hash = 0;
-  const str = `clockkit_${pin}_nddc`;
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) - hash) + str.charCodeAt(i);
-    hash |= 0;
-  }
-  return Math.abs(hash).toString(36);
+const AUTH_EMAIL_DOMAIN = 'room3.clockkit.app';
+
+// Must match seed-users.mjs exactly
+export function nicknameToEmail(nickname) {
+  return `${nickname.toLowerCase().trim()}@${AUTH_EMAIL_DOMAIN}`;
 }
 
-// Login: look up roommate by nickname, compare PIN hash
-export async function loginWithNicknamePin(nickname, pin) {
-  const normalizedNickname = nickname.toLowerCase().trim();
-  const userRef = doc(db, 'users', normalizedNickname);
-  const snap = await getDoc(userRef);
+export function pinToAuthPassword(pin) {
+  return `clockkit_${pin}_nddc`;
+}
 
+// Fetch the signed-in user's profile doc from Firestore (/users/{uid})
+export async function fetchUserProfile(uid) {
+  const snap = await getDoc(doc(db, 'users', uid));
   if (!snap.exists()) {
-    throw new Error('Roommate not found. Check your nickname!');
+    return null;
   }
-
   const data = snap.data();
-  if (data.pinHash !== hashPin(pin)) {
-    throw new Error('Wrong PIN — try again!');
-  }
-
   return {
+    uid,
     roommateId: data.roommateId,
     nickname: data.nickname,
     displayNickname: data.displayNickname || data.nickname,
@@ -43,22 +37,52 @@ export async function loginWithNicknamePin(nickname, pin) {
   };
 }
 
-// Register a new user (for initial setup only)
-export async function registerUser(roommateId, nickname, displayNickname, pin, role = 'user') {
+// Sign in via Firebase Auth using nickname + PIN
+export async function loginWithNicknamePin(nickname, pin) {
   const normalizedNickname = nickname.toLowerCase().trim();
-  const userRef = doc(db, 'users', normalizedNickname);
-  await setDoc(userRef, {
-    roommateId,
-    nickname: normalizedNickname,
-    displayNickname,
-    pinHash: hashPin(pin),
-    role,
-    createdAt: new Date().toISOString(),
-  });
+  const email = nicknameToEmail(normalizedNickname);
+  const password = pinToAuthPassword(pin);
+
+  try {
+    const credential = await signInWithEmailAndPassword(auth, email, password);
+    const profile = await fetchUserProfile(credential.user.uid);
+    if (!profile) {
+      await signOut(auth);
+      throw new Error('Account profile not found. Ask the admin to run seed-users.mjs.');
+    }
+    return profile;
+  } catch (err) {
+    if (
+      err.code === 'auth/invalid-credential' ||
+      err.code === 'auth/user-not-found' ||
+      err.code === 'auth/wrong-password'
+    ) {
+      throw new Error('Wrong nickname or PIN — try again!');
+    }
+    if (err.code === 'auth/too-many-requests') {
+      throw new Error('Too many failed attempts. Please wait a minute and try again.');
+    }
+    if (err.code === 'auth/network-request-failed') {
+      throw new Error('Network error. Check your internet connection and try again.');
+    }
+    throw err;
+  }
 }
 
-// Update PIN
-export async function updatePin(nickname, newPin) {
-  const userRef = doc(db, 'users', nickname.toLowerCase().trim());
-  await updateDoc(userRef, { pinHash: hashPin(newPin) });
+// Sign out of Firebase Auth
+export async function logoutUser() {
+  await signOut(auth);
+}
+
+// Update the currently signed-in user's own PIN
+export async function updateOwnPin(newPin) {
+  if (!auth.currentUser) {
+    throw new Error('You must be signed in to update your PIN.');
+  }
+  await updatePassword(auth.currentUser, pinToAuthPassword(newPin));
+}
+
+// Subscribe to Firebase Auth state changes
+export function subscribeAuthState(callback) {
+  return onAuthStateChanged(auth, callback);
 }

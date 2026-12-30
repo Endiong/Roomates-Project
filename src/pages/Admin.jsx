@@ -14,9 +14,7 @@ import {
   deleteProfileNote,
   setBanner,
   getBanner,
-  updateUserPin,
 } from '../firebase/db';
-import { hashPin } from '../firebase/auth';
 
 const fadeUp = {
   hidden: { opacity: 0, y: 20 },
@@ -40,10 +38,8 @@ export default function Admin() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
 
-  // PIN reset state
+  // PIN reset info state
   const [pinTarget, setPinTarget] = useState(null);
-  const [newPin, setNewPin] = useState('');
-  const [pinSaving, setPinSaving] = useState(false);
 
   // Guard — redirect if not admin
   useEffect(() => {
@@ -53,6 +49,7 @@ export default function Admin() {
 
   // Load data
   useEffect(() => {
+    if (!currentUser || !isAdmin()) return;
     async function load() {
       setLoading(true);
       try {
@@ -73,7 +70,7 @@ export default function Admin() {
       setLoading(false);
     }
     load();
-  }, []);
+  }, [currentUser]);
 
   function showToast(msg, type = 'success') {
     setToast({ msg, type });
@@ -113,19 +110,8 @@ export default function Admin() {
     setTimeout(() => window.location.reload(), 1000);
   }
 
-  async function resetPin() {
-    if (!pinTarget || newPin.length < 4) return;
-    setPinSaving(true);
-    try {
-      await updateUserPin(pinTarget.nickname, hashPin(newPin));
-      showToast(`PIN reset for ${pinTarget.displayNickname || pinTarget.nickname} ✓`);
-      setPinTarget(null);
-      setNewPin('');
-    } catch (e) {
-      showToast('Failed to reset PIN: ' + e.message, 'error');
-    }
-    setPinSaving(false);
-  }
+  // PINs are managed by Firebase Authentication (Admin SDK).
+  // Updating another user's PIN from the browser is disabled for security.
 
   // ─── Derived Stats
   const visibleMems = memories.filter(m => m.visible !== false).length;
@@ -446,39 +432,25 @@ export default function Admin() {
                     <motion.div
                       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}
-                      onClick={e => { if (e.target === e.currentTarget) { setPinTarget(null); setNewPin(''); } }}
+                      onClick={e => { if (e.target === e.currentTarget) setPinTarget(null); }}
                     >
                       <motion.div
                         initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
-                        style={{ background: 'var(--surface-container)', padding: '2rem', borderRadius: '1rem', width: '100%', maxWidth: '24rem', boxShadow: '0 24px 64px rgba(0,0,0,0.2)' }}
+                        style={{ background: 'var(--surface-container)', padding: '2rem', borderRadius: '1rem', width: '100%', maxWidth: '26rem', boxShadow: '0 24px 64px rgba(0,0,0,0.2)' }}
                       >
-                        <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: 'var(--on-surface)', marginBottom: '0.3rem' }}>
-                          Reset PIN
+                        <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: 'var(--on-surface)', marginBottom: '0.5rem' }}>
+                          Reset PIN via Firebase Auth
                         </h3>
-                        <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', color: 'var(--outline)', marginBottom: '1.25rem' }}>
-                          Setting new PIN for <strong>{pinTarget.displayNickname}</strong>
+                        <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.82rem', color: 'var(--on-surface-variant)', lineHeight: 1.5, marginBottom: '1rem' }}>
+                          For security, PINs are stored in <strong>Firebase Authentication</strong> and can't be changed for other users from the browser. To reset <strong>{pinTarget.displayNickname}</strong>'s PIN:
                         </p>
-                        <input
-                          type="password"
-                          inputMode="numeric"
-                          maxLength={8}
-                          placeholder="New PIN (4–8 digits)"
-                          value={newPin}
-                          onChange={e => setNewPin(e.target.value.replace(/\D/g, ''))}
-                          style={{ width: '100%', padding: '0.75rem 1rem', border: '2px solid rgba(189,187,146,0.4)', borderRadius: '0.5rem', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '1.5rem', letterSpacing: '0.3em', textAlign: 'center', background: 'var(--background)', color: 'var(--on-surface)', outline: 'none', marginBottom: '1rem', boxSizing: 'border-box' }}
-                        />
-                        <div style={{ display: 'flex', gap: '0.6rem' }}>
-                          <button onClick={() => { setPinTarget(null); setNewPin(''); }} style={{ flex: 1, padding: '0.65rem', border: '1.5px solid rgba(189,187,146,0.35)', borderRadius: '0.5rem', background: 'transparent', fontFamily: 'var(--font-headline)', fontWeight: 600, fontSize: '0.85rem', color: 'var(--on-surface-variant)', cursor: 'pointer' }}>
-                            Cancel
-                          </button>
-                          <button
-                            onClick={resetPin}
-                            disabled={newPin.length < 4 || pinSaving}
-                            style={{ flex: 1, padding: '0.65rem', border: 'none', borderRadius: '0.5rem', background: newPin.length >= 4 ? accent : 'rgba(189,187,146,0.3)', color: newPin.length >= 4 ? 'white' : 'var(--outline)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.85rem', cursor: newPin.length >= 4 ? 'pointer' : 'not-allowed' }}
-                          >
-                            {pinSaving ? 'Saving...' : 'Save PIN'}
-                          </button>
-                        </div>
+                        <ol style={{ fontFamily: 'var(--font-label)', fontSize: '0.8rem', color: 'var(--on-surface)', lineHeight: 1.6, paddingLeft: '1.25rem', marginBottom: '1.25rem' }}>
+                          <li>Update <code>{pinTarget.nickname}</code>'s <code>pin</code> in <code>seed-users.mjs</code>.</li>
+                          <li>Run <code>node seed-users.mjs</code> locally.</li>
+                        </ol>
+                        <button onClick={() => setPinTarget(null)} style={{ width: '100%', padding: '0.65rem', border: 'none', borderRadius: '0.5rem', background: accent, color: 'white', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}>
+                          Got it
+                        </button>
                       </motion.div>
                     </motion.div>
                   )}

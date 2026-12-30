@@ -1,0 +1,358 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Room 3 Chronicles (Clockk It!)
+// ===============================================================
+//
+// Authentication: Firebase Authentication (Email/Password).
+// Each provisioned roommate/admin has:
+//   - Firebase Auth UID == lowercase nickname (e.g. "divine", "admin")
+//   - Custom claims: { role, admin, roommateId, nickname }
+//   - Matching doc at /users/{uid} (NO PIN or pinHash stored in Firestore)
+//
+// Access gating: isRoommate() verifies both request.auth != null AND
+// that /users/{request.auth.uid} exists, blocking arbitrary self-registered
+// accounts from accessing any roommate data.
+//
+// Collection: users
+// Document ID: {userId} (matches Firebase Auth UID / lowercase nickname)
+// Fields:
+//   - roommateId: string (required, 1..40 chars, immutable on update)
+//   - nickname: string (required, 1..40 chars, immutable on update)
+//   - displayNickname: string (required, 1..60 chars)
+//   - role: string (required, enum: ['user', 'admin']) — admin-only to grant/modify
+//   - createdAt: string (ISO 8601) or timestamp (required, immutable on update)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: profiles
+// Document ID: {roommateId} (matches owner's UID)
+// Fields (all optional; partial merges supported via setProfile):
+//   - roomVibe: string (0..120 chars)
+//   - quote: string (0..500 chars)
+//   - finalNote: string (0..2000 chars)
+//   - themeColor: string (0..30 chars)
+//   - bgPattern: string (0..40 chars)
+//   - isDarkTheme: bool
+//   - avatar: string (http/https URL, 1..1000 chars)
+//   - favSong: string (0..200 chars)
+//   - spotifyLink: string (empty or http/https URL, 0..500 chars)
+//   - redFlags: list (max 30 items)
+//   - greenFlags: list (max 30 items)
+//   - todoList: list (max 50 items)
+//   - personalityChips: list (max 30 items)
+//   - updatedAt: timestamp
+//
+// Collection: memories
+// Document ID: auto-generated {memoryId}
+// Fields:
+//   - type: string (required, enum: ['photo', 'text'], immutable on update)
+//   - caption: string (required, 1..300 chars)
+//   - author: string (required, 1..60 chars)
+//   - authorNickname: string (required, 1..40 chars, immutable on update)
+//   - visible: bool (required; only admins may toggle visibility on update)
+//   - takenAt: string (optional, YYYY-MM-DD or ISO date, 0..40 chars)
+//   - rotation: number (optional, -45..45)
+//   - photoUrl: string (required if type == 'photo', http/https URL, 1..1000 chars)
+//   - frame: string (optional, 0..40 chars)
+//   - text: string (required if type == 'text', 1..5000 chars)
+//   - template: string (optional, 0..40 chars)
+//   - customX: number (optional, -5000..5000)
+//   - customY: number (optional, -5000..5000)
+//   - createdAt: timestamp (required, recent on create, immutable on update)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: profileNotes
+// Document ID: auto-generated {noteId}
+// Fields:
+//   - roommateId: string (required, 1..40 chars, immutable on update)
+//   - author: string (required, 1..60 chars)
+//   - authorNickname: string (required, 1..40 chars, immutable on update)
+//   - text: string (required, 1..2000 chars)
+//   - template: string (required, 1..40 chars)
+//   - createdAt: timestamp (required, recent on create, immutable on update)
+//
+// Collection: moods
+// Document ID: {moodId} (matches owner's UID / lowercase nickname)
+// Fields:
+//   - nickname: string (required, 1..40 chars, matches moodId)
+//   - displayName: string (required, 1..60 chars)
+//   - emoji: string (required, 1..16 chars)
+//   - text: string (required, 0..300 chars)
+//   - updatedAt: timestamp (required, recent)
+//
+// Collection: config
+// Document ID: site
+// Fields:
+//   - banner: string (required, 0..500 chars)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── Helper Functions ─────────────────────────────────────────
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isRoommate() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        ('admin' in request.auth.token && request.auth.token.admin == true) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function isDocAuthor(data) {
+      return isRoommate() && (
+        request.auth.uid == data.authorNickname ||
+        ('nickname' in request.auth.token && request.auth.token.nickname == data.authorNickname)
+      );
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+        url.size() <= 1000 &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isOptionalUrl(data, field) {
+      return !(field in data) ||
+        data[field] == '' ||
+        isValidUrl(data[field]);
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}.*Z?)?$");
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return !(field in data) || isValidList(data[field], maxSize);
+    }
+
+    function isOptionalNumberInRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    function isRecent(time) {
+      return time is timestamp &&
+        time > request.time - duration.value(5, 'm') &&
+        time <= request.time;
+    }
+
+    // ─── Domain Validators (used in BOTH create and update) ───────
+
+    function isValidUser(data) {
+      return hasRequiredFields(data, ['roommateId', 'nickname', 'displayNickname', 'role', 'createdAt']) &&
+        hasOnlyAllowedFields(data, ['roommateId', 'nickname', 'displayNickname', 'role', 'createdAt', 'updatedAt']) &&
+        isValidString(data.roommateId, 1, 40) &&
+        isValidString(data.nickname, 1, 40) &&
+        isValidString(data.displayNickname, 1, 60) &&
+        data.role in ['user', 'admin'] &&
+        ((data.createdAt is string && isValidDateString(data.createdAt)) || data.createdAt is timestamp) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidProfile(data) {
+      return hasOnlyAllowedFields(data, [
+          'roomVibe', 'quote', 'finalNote', 'themeColor', 'bgPattern',
+          'isDarkTheme', 'avatar', 'favSong', 'spotifyLink',
+          'redFlags', 'greenFlags', 'todoList', 'personalityChips',
+          'updatedAt'
+        ]) &&
+        isOptionalString(data, 'roomVibe', 0, 120) &&
+        isOptionalString(data, 'quote', 0, 500) &&
+        isOptionalString(data, 'finalNote', 0, 2000) &&
+        isOptionalString(data, 'themeColor', 0, 30) &&
+        isOptionalString(data, 'bgPattern', 0, 40) &&
+        (!('isDarkTheme' in data) || data.isDarkTheme is bool) &&
+        (!('avatar' in data) || isValidUrl(data.avatar)) &&
+        isOptionalString(data, 'favSong', 0, 200) &&
+        isOptionalUrl(data, 'spotifyLink') &&
+        isOptionalList(data, 'redFlags', 30) &&
+        isOptionalList(data, 'greenFlags', 30) &&
+        isOptionalList(data, 'todoList', 50) &&
+        isOptionalList(data, 'personalityChips', 30) &&
+        isOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidMemory(data) {
+      return hasRequiredFields(data, ['type', 'caption', 'author', 'authorNickname', 'visible', 'createdAt']) &&
+        hasOnlyAllowedFields(data, [
+          'type', 'caption', 'author', 'authorNickname', 'visible',
+          'takenAt', 'rotation', 'photoUrl', 'frame', 'text',
+          'template', 'customX', 'customY', 'createdAt', 'updatedAt'
+        ]) &&
+        data.type in ['photo', 'text'] &&
+        isValidString(data.caption, 1, 300) &&
+        isValidString(data.author, 1, 60) &&
+        isValidString(data.authorNickname, 1, 40) &&
+        data.visible is bool &&
+        (!('takenAt' in data) || (data.takenAt is string && data.takenAt.size() <= 40 && (data.takenAt == '' || isValidDateString(data.takenAt)))) &&
+        isOptionalNumberInRange(data, 'rotation', -45, 45) &&
+        isOptionalString(data, 'frame', 0, 40) &&
+        isOptionalString(data, 'template', 0, 40) &&
+        isOptionalNumberInRange(data, 'customX', -5000, 5000) &&
+        isOptionalNumberInRange(data, 'customY', -5000, 5000) &&
+        data.createdAt is timestamp &&
+        isOptionalTimestamp(data, 'updatedAt') &&
+        (
+          (data.type == 'photo' && 'photoUrl' in data && isValidUrl(data.photoUrl) && isOptionalString(data, 'text', 0, 5000)) ||
+          (data.type == 'text' && 'text' in data && isValidString(data.text, 1, 5000) && isOptionalUrl(data, 'photoUrl'))
+        );
+    }
+
+    function isValidProfileNote(data) {
+      return hasRequiredFields(data, ['roommateId', 'author', 'authorNickname', 'text', 'template', 'createdAt']) &&
+        hasOnlyAllowedFields(data, ['roommateId', 'author', 'authorNickname', 'text', 'template', 'createdAt']) &&
+        isValidString(data.roommateId, 1, 40) &&
+        isValidString(data.author, 1, 60) &&
+        isValidString(data.authorNickname, 1, 40) &&
+        isValidString(data.text, 1, 2000) &&
+        isValidString(data.template, 1, 40) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMood(data, moodId) {
+      return hasRequiredFields(data, ['nickname', 'displayName', 'emoji', 'text', 'updatedAt']) &&
+        hasOnlyAllowedFields(data, ['nickname', 'displayName', 'emoji', 'text', 'updatedAt']) &&
+        isValidString(data.nickname, 1, 40) &&
+        data.nickname == moodId &&
+        isValidString(data.displayName, 1, 60) &&
+        isValidString(data.emoji, 1, 16) &&
+        isValidString(data.text, 0, 300) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSiteConfig(data) {
+      return hasRequiredFields(data, ['banner']) &&
+        hasOnlyAllowedFields(data, ['banner']) &&
+        isValidString(data.banner, 0, 500);
+    }
+
+    // ─── Collection Rules ─────────────────────────────────────────
+
+    // Users: only the owner or an admin may read; only admins may create/delete
+    // accounts or modify roles (prevents arbitrary sign-ups from accessing the app).
+    match /users/{userId} {
+      allow read: if (isOwner(userId) && isRoommate()) || isAdmin();
+      allow create: if isAdmin() && isValidUser(request.resource.data);
+      allow update: if isValidUser(request.resource.data) &&
+        areImmutableFieldsUnchanged(['roommateId', 'nickname', 'createdAt']) && (
+          (isOwner(userId) && isRoommate() && request.resource.data.role == resource.data.role) ||
+          isAdmin()
+        );
+      allow delete: if isAdmin();
+    }
+
+    // Profiles: any provisioned roommate can view; only owner or admin may edit.
+    match /profiles/{roommateId} {
+      allow read: if isRoommate();
+      allow create: if ((isOwner(roommateId) && isRoommate()) || isAdmin()) &&
+        isValidProfile(request.resource.data);
+      allow update: if ((isOwner(roommateId) && isRoommate()) || isAdmin()) &&
+        isValidProfile(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Memories: provisioned roommates can read visible memories (and their own);
+    // admins can read all memories including hidden ones.
+    match /memories/{memoryId} {
+      allow read: if isRoommate() && (
+        resource.data.visible == true ||
+        isDocAuthor(resource.data) ||
+        isAdmin()
+      );
+      allow create: if isRoommate() &&
+        isValidMemory(request.resource.data) &&
+        isDocAuthor(request.resource.data) &&
+        request.resource.data.visible == true &&
+        isRecent(request.resource.data.createdAt);
+      allow update: if isRoommate() &&
+        isValidMemory(request.resource.data) &&
+        areImmutableFieldsUnchanged(['type', 'authorNickname', 'createdAt']) && (
+          isAdmin() ||
+          (isDocAuthor(resource.data) && areImmutableFieldsUnchanged(['visible']))
+        );
+      allow delete: if isDocAuthor(resource.data) || isAdmin();
+    }
+
+    // Profile Notes (Peer Notes): provisioned roommates can read and post notes.
+    // Notes are immutable once posted; author, profile owner, or admin can delete.
+    match /profileNotes/{noteId} {
+      allow read: if isRoommate();
+      allow create: if isRoommate() &&
+        isValidProfileNote(request.resource.data) &&
+        isDocAuthor(request.resource.data) &&
+        isRecent(request.resource.data.createdAt);
+      allow update: if false;
+      allow delete: if isDocAuthor(resource.data) ||
+        (isOwner(resource.data.roommateId) && isRoommate()) ||
+        isAdmin();
+    }
+
+    // Moods: provisioned roommates can read; each user owns only their own mood doc.
+    match /moods/{moodId} {
+      allow read: if isRoommate();
+      allow create: if ((isOwner(moodId) && isRoommate()) || isAdmin()) &&
+        isValidMood(request.resource.data, moodId) &&
+        isRecent(request.resource.data.updatedAt);
+      allow update: if ((isOwner(moodId) && isRoommate()) || isAdmin()) &&
+        isValidMood(request.resource.data, moodId) &&
+        isRecent(request.resource.data.updatedAt);
+      allow delete: if (isOwner(moodId) && isRoommate()) || isAdmin();
+    }
+
+    // Site Config (banner): provisioned roommates can read; admin-only write.
+    match /config/site {
+      allow read: if isRoommate();
+      allow create, update: if isAdmin() && isValidSiteConfig(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Default deny everything else.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

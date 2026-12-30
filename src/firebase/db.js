@@ -11,6 +11,7 @@ import {
   setDoc,
   deleteDoc,
   query,
+  where,
   orderBy,
   serverTimestamp,
   writeBatch,
@@ -42,8 +43,10 @@ export async function setProfile(roommateId, data) {
 
 // ─── MEMORIES ──────────────────────────────────────────────────────
 
-export async function getMemories() {
-  const q = query(collection(db, 'memories'), orderBy('createdAt', 'desc'));
+export async function getMemories(includeHidden = false) {
+  const q = includeHidden
+    ? query(collection(db, 'memories'), orderBy('createdAt', 'desc'))
+    : query(collection(db, 'memories'), where('visible', '==', true), orderBy('createdAt', 'desc'));
   const snap = await getDocs(q);
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
@@ -72,7 +75,7 @@ export async function updateMemoryPosition(memoryId, x, y) {
 }
 
 export async function clearAllMemoryPositions() {
-  const mems = await getMemories();
+  const mems = await getMemories(true);
   const batch = writeBatch(db);
   mems.forEach(m => {
     if (m.customX !== undefined || m.customY !== undefined) {
@@ -89,22 +92,13 @@ export async function clearAllMemoryPositions() {
 
 export async function getAllMemoriesAdmin() {
   // Returns ALL memories (including hidden ones) — admin use only
-  const q = query(collection(db, 'memories'), orderBy('createdAt', 'desc'));
-  const snap = await getDocs(q);
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  return getMemories(true);
 }
 
 export async function getAllUsers() {
   const snap = await getDocs(collection(db, 'users'));
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
-
-export async function updateUserPin(nickname, newPinHash) {
-  const ref = doc(db, 'users', nickname.toLowerCase().trim());
-  await updateDoc(ref, { pinHash: newPinHash, updatedAt: serverTimestamp() });
-}
-
-
 
 // ─── PROFILE NOTES (Peer Notes) ────────────────────────────────────
 

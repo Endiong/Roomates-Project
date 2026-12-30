@@ -1,5 +1,10 @@
 import { createContext, useContext, useState, useEffect } from 'react';
-import { loginWithNicknamePin } from '../firebase/auth';
+import {
+  loginWithNicknamePin,
+  logoutUser,
+  fetchUserProfile,
+  subscribeAuthState,
+} from '../firebase/auth';
 
 const AuthContext = createContext(null);
 
@@ -7,27 +12,42 @@ export function AuthProvider({ children }) {
   const [currentUser, setCurrentUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Restore session from localStorage on mount
+  // Follow Firebase Auth session as the single source of truth
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('clockkit_user');
-      if (saved) setCurrentUser(JSON.parse(saved));
-    } catch (e) {
-      console.warn('Could not restore session');
-    }
-    setLoading(false);
+    localStorage.removeItem('clockkit_user'); // Clear legacy client-only session
+    const unsubscribe = subscribeAuthState(async (fbUser) => {
+      if (!fbUser) {
+        setCurrentUser(null);
+        setLoading(false);
+        return;
+      }
+      try {
+        const profile = await fetchUserProfile(fbUser.uid);
+        if (profile) {
+          setCurrentUser(profile);
+        } else {
+          await logoutUser();
+          setCurrentUser(null);
+        }
+      } catch (err) {
+        console.error('Failed to load user profile:', err);
+        setCurrentUser(null);
+      } finally {
+        setLoading(false);
+      }
+    });
+    return () => unsubscribe();
   }, []);
 
   async function login(nickname, pin) {
     const user = await loginWithNicknamePin(nickname, pin);
     setCurrentUser(user);
-    localStorage.setItem('clockkit_user', JSON.stringify(user));
     return user;
   }
 
-  function logout() {
+  async function logout() {
+    await logoutUser();
     setCurrentUser(null);
-    localStorage.removeItem('clockkit_user');
   }
 
   function isOwner(roommateId) {

@@ -905,6 +905,10 @@ export default function Memories() {
   const EMOJI_OPTIONS = ['✨', '🍕', '😴', '💀', '🎉', '😭', '🧼', '💃', '📚', '🍞', '🤩', '😤'];
 
   async function fetchMoods() {
+    if (!currentUser) {
+      setMoods([]);
+      return;
+    }
     try {
       const m = await getMoods();
       setMoods(m);
@@ -942,10 +946,15 @@ export default function Memories() {
   }
 
   async function fetchMemories() {
+    if (!currentUser) {
+      setMemories([]);
+      setLoadingMems(false);
+      return;
+    }
     setLoadingMems(true);
     try {
-      const mems = await getMemories();
-      const adminMode = currentUser?.role === 'admin';
+      const adminMode = isAdmin();
+      const mems = await getMemories(adminMode);
       setMemories(adminMode ? mems : mems.filter(m => m.visible !== false));
     } catch (e) {
       console.error('Failed to load memories:', e);
@@ -956,7 +965,7 @@ export default function Memories() {
   useEffect(() => {
     fetchMemories();
     fetchMoods();
-  }, [currentUser?.role]);
+  }, [currentUser?.nickname, currentUser?.role]);
 
   async function handleDelete(id) {
     if (!confirm('Delete this memory permanently?')) return;
@@ -1443,7 +1452,17 @@ export default function Memories() {
           ) : null}
         </div>
 
-        {loadingMems ? (
+        {!currentUser ? (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} style={{ textAlign: 'center', padding: '4rem 1rem', color: 'var(--outline)' }}>
+            <span className="material-symbols-outlined" style={{ fontSize: '3.5rem', marginBottom: '1rem', display: 'block', color: 'var(--primary)' }}>lock</span>
+            <p style={{ fontFamily: "'Nanum Pen Script', cursive", fontSize: '1.5rem', marginBottom: '0.5rem', color: 'var(--on-surface)' }}>Members only!</p>
+            <p style={{ fontFamily: 'var(--font-body)', fontSize: '0.9rem', marginBottom: '1.25rem' }}>Sign in with your nickname and PIN to view and share Room 3 memories.</p>
+            <Link to="/login" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.65rem 1.5rem', background: 'var(--primary)', color: 'white', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.9rem', textDecoration: 'none' }}>
+              <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>login</span>
+              Sign In
+            </Link>
+          </motion.div>
+        ) : loadingMems ? (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2rem', padding: '1rem 0' }}>
             {[...Array(8)].map((_, i) => (
               <div key={i} style={{ width: i % 3 === 0 ? '280px' : '180px', height: `${13 + (i % 3) * 3}rem`, background: 'var(--surface-container)', borderRadius: '0.5rem', opacity: 0.5 }} />

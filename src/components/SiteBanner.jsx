@@ -1,16 +1,22 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getBanner } from '../firebase/db';
+import { useAuth } from '../context/AuthContext';
 
 export default function SiteBanner() {
+  const { currentUser } = useAuth();
   const [banner, setBanner] = useState(null);
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
+    if (!currentUser) {
+      setBanner(null);
+      return;
+    }
     getBanner().then(text => {
       if (text) setBanner(text);
     }).catch(() => {});
-  }, []);
+  }, [currentUser]);
 
   if (!banner || dismissed) return null;
 

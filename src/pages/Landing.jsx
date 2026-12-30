@@ -365,7 +365,7 @@ export default function Landing() {
         </Reveal>
 
         {/* Stats Bento */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem', marginBottom: '1rem' }}>
+        <div className="stats-bento" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1rem', marginBottom: '1rem' }}>
           {groupStats.map((s, i) => (
             <Reveal key={i} delay={i * 0.08} direction="scale">
               <div style={{
@@ -387,7 +387,7 @@ export default function Landing() {
         </div>
 
         {/* Feature Bento: 3 col */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr', gap: '1rem' }}>
+        <div className="feature-bento" style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr', gap: '1rem' }}>
           {/* Card A — large intro card */}
           <Reveal direction="left">
             <div style={{
@@ -737,6 +737,13 @@ export default function Landing() {
           </div>
         </Reveal>
       </section>
+
+      <style>{`
+        @media (max-width: 768px) {
+          .stats-bento { grid-template-columns: repeat(2, 1fr) !important; }
+          .feature-bento { grid-template-columns: 1fr !important; }
+        }
+      `}</style>
     </div>
   );
 }

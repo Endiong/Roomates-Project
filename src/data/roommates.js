@@ -162,7 +162,7 @@ export const roommates = [
     emoji: '',
     nickname: 'endiong',
     tagline: 'The Coder, The Bookworm & The Bread Devotee',
-    subtitle: 'Awake at 3 AM. Always on her laptop. Probably coding this very site.',
+    subtitle: 'Awake at 3 AM. Always on her laptop. Probably coding',
     birthday: null,
     mbti: null,
     level: '400L',
@@ -172,7 +172,7 @@ export const roommates = [
     personalityChips: ['Bread Obsessed', 'Night Owl', 'The Coder', 'Storyteller', 'Church Girlie', 'Perpetually Awake'],
     knownFor: 'Being awake when everyone else is asleep, always pressing laptop, and surviving entirely on bread.',
     firstImpression: 'She\'s always on her laptop. Is she okay? (Yes. She\'s just building things.)',
-    reality: 'Building entire websites while the others sleep. Also she always has bread.',
+    reality: 'The nerd of the room. Also she always has bread.',
     redFlags: [
       'Will be awake at 4 AM and is genuinely confused why anyone is surprised.',
       'Laptop is perpetually open. The screen never sleeps.',
