@@ -81,8 +81,9 @@ export default function Navbar() {
             </motion.span>
           </Link>
 
-          {/* Desktop Nav */}
-          <nav style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }} className="desktop-navbar">
+          {/* Desktop Nav — hidden while signed out */}
+          {currentUser && (
+            <nav style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }} className="desktop-navbar">
             {links.map(link => (
               <Link
                 key={link.to}
@@ -122,11 +123,12 @@ export default function Navbar() {
                 {link.label}
               </Link>
             ))}
-          </nav>
+            </nav>
+          )}
 
           {/* Right Side */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            {currentUser ? (
+            {currentUser && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                 {/* User chip */}
                 <Link
@@ -186,55 +188,33 @@ export default function Navbar() {
                   <span className="material-symbols-outlined" style={{ fontSize: '1.1rem' }}>logout</span>
                 </button>
               </div>
-            ) : (
-              <Link
-                to="/login"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  padding: '0.35rem 0.9rem',
-                  borderRadius: 'var(--radius-full)',
-                  background: 'var(--primary)',
-                  color: 'var(--on-primary)',
-                  fontFamily: 'var(--font-headline)',
-                  fontWeight: 700,
-                  fontSize: '0.78rem',
-                  textDecoration: 'none',
-                  boxShadow: '0 2px 8px rgba(129,90,91,0.3)',
-                  transition: 'all 0.2s',
-                }}
-                onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = '0 4px 14px rgba(129,90,91,0.4)'; }}
-                onMouseLeave={e => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.boxShadow = '0 2px 8px rgba(129,90,91,0.3)'; }}
-              >
-                <span className="material-symbols-outlined" style={{ fontSize: '0.9rem' }}>lock</span>
-                Sign In
-              </Link>
             )}
 
-            {/* Hamburger */}
-            <button
-              onClick={() => setOpen(o => !o)}
-              className="hamburger-btn"
-              aria-label="Menu"
-              style={{
-                display: 'none',
-                background: 'none',
-                border: 'none',
-                cursor: 'pointer',
-                color: 'var(--primary)',
-                padding: '0.3rem',
-                borderRadius: 'var(--radius)',
-              }}
-            >
-              <span className="material-symbols-outlined">{open ? 'close' : 'menu'}</span>
-            </button>
+            {/* Hamburger — hidden while signed out */}
+            {currentUser && (
+              <button
+                onClick={() => setOpen(o => !o)}
+                className="hamburger-btn"
+                aria-label="Menu"
+                style={{
+                  display: 'none',
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: 'var(--primary)',
+                  padding: '0.3rem',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                <span className="material-symbols-outlined">{open ? 'close' : 'menu'}</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
 
       {/* Mobile Drawer */}
-      {open && (
+      {currentUser && open && (
         <div style={{
           position: 'fixed',
           top: '3rem',

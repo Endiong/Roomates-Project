@@ -70,14 +70,14 @@ export default function Roommates() {
           color: 'var(--on-primary-container)',
           fontFamily: 'var(--font-label)',
           fontWeight: 700,
-          fontSize: '0.65rem',
+          fontSize: '0.78rem',
           letterSpacing: '0.14em',
           textTransform: 'uppercase',
           padding: '0.25rem 0.85rem',
           borderRadius: 'var(--radius-full)',
           marginBottom: '0.85rem',
         }}>
-          6 Pretty Girlies
+          4 Pretty Girlies
         </div>
         <p style={{
           fontFamily: 'var(--font-handwritten)',
@@ -182,36 +182,39 @@ export default function Roommates() {
                     </h3>
                     <p style={{
                       fontFamily: 'var(--font-label)',
-                      fontSize: '0.55rem',
+                      fontSize: '0.74rem',
                       fontWeight: 700,
                       textTransform: 'uppercase',
-                      letterSpacing: '0.09em',
+                      letterSpacing: '0.06em',
                       color: 'var(--on-surface-variant)',
-                      marginBottom: '0.35rem',
+                      marginBottom: '0.4rem',
                       textAlign: 'center',
+                      lineHeight: 1.3,
                     }}>
                       {roommate.tagline}
                     </p>
-                    <div style={{ display: 'flex', gap: '0.2rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-                      <span style={{
-                        padding: '0.15rem 0.45rem',
-                        borderRadius: 'var(--radius-full)',
-                        background: `${theme.accentColor}18`,
-                        color: theme.accentColor,
-                        fontFamily: 'var(--font-label)',
-                        fontWeight: 700,
-                        fontSize: '0.58rem',
-                        border: `1px solid ${theme.accentColor}2a`,
-                      }}>{roommate.mbti}</span>
+                    <div style={{ display: 'flex', gap: '0.25rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+                      {roommate.mbti && (
+                        <span style={{
+                          padding: '0.2rem 0.55rem',
+                          borderRadius: 'var(--radius-full)',
+                          background: `${theme.accentColor}18`,
+                          color: theme.accentColor,
+                          fontFamily: 'var(--font-label)',
+                          fontWeight: 700,
+                          fontSize: '0.72rem',
+                          border: `1px solid ${theme.accentColor}33`,
+                        }}>{roommate.mbti}</span>
+                      )}
                       {roommate.traits.slice(0, 1).map(t => (
                         <span key={t} style={{
-                          padding: '0.15rem 0.45rem',
+                          padding: '0.2rem 0.55rem',
                           borderRadius: 'var(--radius-full)',
                           background: 'var(--surface-container)',
                           color: 'var(--on-surface-variant)',
                           fontFamily: 'var(--font-label)',
                           fontWeight: 600,
-                          fontSize: '0.58rem',
+                          fontSize: '0.72rem',
                         }}>{t}</span>
                       ))}
                     </div>

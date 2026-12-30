@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
-import { roommates } from '../data/roommates';
 
 export default function Login() {
   const [nickname, setNickname] = useState('');
@@ -166,7 +165,7 @@ export default function Login() {
                   type="text"
                   value={nickname}
                   onChange={e => setNickname(e.target.value)}
-                  placeholder="e.g. Plant Mama"
+                  placeholder="Enter your nickname"
                   style={{
                     width: '100%',
                     boxSizing: 'border-box',
@@ -287,37 +286,6 @@ export default function Login() {
               {loading ? 'Signing in...' : 'Enter the Scrapbook'}
             </button>
           </form>
-
-          {/* Roommate picker hint */}
-          <div style={{ marginTop: '1.5rem', paddingTop: '1.25rem', borderTop: '1px solid rgba(189,187,146,0.3)' }}>
-            <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--on-surface-variant)', textAlign: 'center', marginBottom: '0.75rem' }}>
-              The Crew
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
-              {roommates.map(r => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => setNickname(r.nickname.replace(/'/g, ''))}
-                  style={{
-                    background: 'var(--surface-container)',
-                    border: '1px solid rgba(189,187,146,0.3)',
-                    borderRadius: 'var(--radius-full)',
-                    padding: '0.25rem 0.65rem',
-                    fontFamily: 'var(--font-body)',
-                    fontSize: '0.75rem',
-                    cursor: 'pointer',
-                    color: 'var(--on-surface-variant)',
-                    transition: 'all 0.2s',
-                  }}
-                  onMouseEnter={e => { e.currentTarget.style.background = 'var(--primary-container)'; e.currentTarget.style.color = 'var(--on-primary-container)'; }}
-                  onMouseLeave={e => { e.currentTarget.style.background = 'var(--surface-container)'; e.currentTarget.style.color = 'var(--on-surface-variant)'; }}
-                >
-                  {r.emoji} {r.name}
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
       </motion.div>
     </div>

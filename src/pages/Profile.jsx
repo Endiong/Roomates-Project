@@ -3,8 +3,8 @@ import { useParams, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { roommates, roommateThemes } from '../data/roommates';
 import { useAuth } from '../context/AuthContext';
-import { setProfile, getProfileOverrides, addProfileNote, getProfileNotes, deleteProfileNote } from '../firebase/db';
-import { uploadPhoto } from '../firebase/storage';
+import { setProfile, getProfileOverrides, addProfileNote, getProfileNotes, updateProfileNote, deleteProfileNote } from '../firebase/db';
+import { uploadPhoto, optimizeCloudinaryUrl } from '../firebase/storage';
 
 // ── NOTE TEMPLATES ─────────────────────
 import { TEXT_TEMPLATES } from '../data/templates';
@@ -16,38 +16,38 @@ const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.09 } } };
 // Torn paper edge clip-path
 const TORN = "polygon(0% 0%, 5% 2%, 10% 0%, 15% 3%, 20% 0%, 25% 2%, 30% 0%, 35% 3%, 40% 0%, 45% 2%, 50% 0%, 55% 3%, 60% 0%, 65% 2%, 70% 0%, 75% 3%, 80% 0%, 85% 2%, 90% 0%, 95% 3%, 100% 0%, 100% 100%, 95% 98%, 90% 100%, 85% 97%, 80% 100%, 75% 98%, 70% 100%, 65% 97%, 60% 100%, 55% 98%, 50% 100%, 45% 97%, 40% 100%, 35% 98%, 30% 100%, 25% 97%, 20% 100%, 15% 98%, 10% 100%, 5% 97%, 0% 100%)";
 
-function MessBar({ value, label, accent }) {
+function MessBar({ value, label, accent, textColor }) {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
-        <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--on-surface-variant)' }}>
+        <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.8rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--on-surface-variant)' }}>
           Messiness Level
         </span>
-        <span style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.9rem', color: accent }}>
+        <span style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1rem', color: textColor || accent }}>
           {value}%
         </span>
       </div>
       <div style={{ height: '8px', background: 'rgba(189,187,146,0.25)', borderRadius: '999px', overflow: 'hidden' }}>
         <div style={{ height: '100%', width: `${value}%`, background: accent, borderRadius: '999px', transition: 'width 1s ease' }} />
       </div>
-      <span style={{ fontFamily: 'var(--font-handwritten)', fontSize: '1rem', color: 'var(--on-surface-variant)', marginTop: '0.35rem', display: 'block' }}>
+      <span style={{ fontFamily: 'var(--font-handwritten)', fontSize: '1.2rem', color: 'var(--on-surface-variant)', marginTop: '0.35rem', display: 'block' }}>
         {label}
       </span>
     </div>
   );
 }
 
-function TraitChip({ label, accent }) {
+function TraitChip({ label, accent, textColor }) {
   return (
     <span style={{
-      padding: '0.3rem 0.75rem',
+      padding: '0.35rem 0.85rem',
       borderRadius: 'var(--radius-full)',
       background: accent + '22',
-      border: `1px solid ${accent}44`,
-      color: accent,
+      border: `1px solid ${accent}55`,
+      color: textColor || accent,
       fontFamily: 'var(--font-label)',
-      fontWeight: 600,
-      fontSize: '0.75rem',
+      fontWeight: 700,
+      fontSize: '0.82rem',
       letterSpacing: '0.02em',
       display: 'inline-flex',
       alignItems: 'center',
@@ -77,6 +77,12 @@ export default function Profile() {
   const [greenFlags, setGreenFlags] = useState(null);
   const [todoList, setTodoList] = useState(null);
   const [personalityChips, setPersonalityChips] = useState(null);
+  const [customMbti, setCustomMbti] = useState('');
+  const [customLoveLanguage, setCustomLoveLanguage] = useState('');
+  const [customFavoriteFood, setCustomFavoriteFood] = useState('');
+  const [customFiveYearDream, setCustomFiveYearDream] = useState('');
+  const [customFavSong, setCustomFavSong] = useState('');
+  const [customSpotifyLink, setCustomSpotifyLink] = useState('');
   const [loadingOverrides, setLoadingOverrides] = useState(true);
 
   // Theme colour + pattern customisation
@@ -85,16 +91,16 @@ export default function Profile() {
   const [bgPattern, setBgPattern] = useState(null); // null = use default dots
   const [colorWarning, setColorWarning] = useState(false);
 
-  // Background pattern options
+  // Background pattern options (softened so bold colours stay easy on the eyes)
   const BG_PATTERNS = [
-    { id: 'dots', label: 'Dots', icon: '⬤', fn: (c) => `radial-gradient(${c}66 1.5px, transparent 1.5px)`, size: '24px 24px' },
-    { id: 'stars', label: 'Stars', icon: '✦', fn: (c) => `url("data:image/svg+xml,%3Csvg width='20' height='20' xmlns='http://www.w3.org/2000/svg'%3E%3Ctext y='16' font-size='14' opacity='0.35' fill='${encodeURIComponent(c)}'%3E✦%3C/text%3E%3C/svg%3E")`, size: '20px 20px' },
-    { id: 'hearts', label: 'Hearts', icon: '♥', fn: (c) => `url("data:image/svg+xml,%3Csvg width='22' height='22' xmlns='http://www.w3.org/2000/svg'%3E%3Ctext y='17' font-size='13' opacity='0.3' fill='${encodeURIComponent(c)}'%3E♥%3C/text%3E%3C/svg%3E")`, size: '22px 22px' },
-    { id: 'sparkles', label: 'Sparkles', icon: '✨', fn: (c) => `url("data:image/svg+xml,%3Csvg width='24' height='24' xmlns='http://www.w3.org/2000/svg'%3E%3Ctext y='18' font-size='14' opacity='0.28' fill='${encodeURIComponent(c)}'%3E✨%3C/text%3E%3C/svg%3E")`, size: '24px 24px' },
-    { id: 'cross', label: 'Cross', icon: '✕', fn: (c) => `url("data:image/svg+xml,%3Csvg width='20' height='20' xmlns='http://www.w3.org/2000/svg'%3E%3Cline x1='4' y1='4' x2='16' y2='16' stroke='${encodeURIComponent(c)}' stroke-width='1.5' opacity='0.25'/%3E%3Cline x1='16' y1='4' x2='4' y2='16' stroke='${encodeURIComponent(c)}' stroke-width='1.5' opacity='0.25'/%3E%3C/svg%3E")`, size: '20px 20px' },
-    { id: 'dash', label: 'Dashes', icon: '— ', fn: (c) => `url("data:image/svg+xml,%3Csvg width='20' height='20' xmlns='http://www.w3.org/2000/svg'%3E%3Cline x1='3' y1='10' x2='17' y2='10' stroke='${encodeURIComponent(c)}' stroke-width='1.5' opacity='0.25'/%3E%3C/svg%3E")`, size: '20px 20px' },
-    { id: 'diamond', label: 'Diamonds', icon: '◇', fn: (c) => `url("data:image/svg+xml,%3Csvg width='22' height='22' xmlns='http://www.w3.org/2000/svg'%3E%3Cpolygon points='11,3 19,11 11,19 3,11' stroke='${encodeURIComponent(c)}' stroke-width='1.5' fill='none' opacity='0.22'/%3E%3C/svg%3E")`, size: '22px 22px' },
-    { id: 'moon', label: 'Moons', icon: '☽', fn: (c) => `url("data:image/svg+xml,%3Csvg width='22' height='22' xmlns='http://www.w3.org/2000/svg'%3E%3Ctext y='17' font-size='14' opacity='0.28' fill='${encodeURIComponent(c)}'%3E☽%3C/text%3E%3C/svg%3E")`, size: '22px 22px' },
+    { id: 'dots', label: 'Dots', icon: '⬤', fn: (c) => `radial-gradient(${c}26 1.5px, transparent 1.5px)`, size: '24px 24px' },
+    { id: 'stars', label: 'Stars', icon: '✦', fn: (c) => `url("data:image/svg+xml,%3Csvg width='22' height='22' xmlns='http://www.w3.org/2000/svg'%3E%3Ctext y='16' font-size='13' opacity='0.14' fill='${encodeURIComponent(c)}'%3E✦%3C/text%3E%3C/svg%3E")`, size: '22px 22px' },
+    { id: 'hearts', label: 'Hearts', icon: '♥', fn: (c) => `url("data:image/svg+xml,%3Csvg width='24' height='24' xmlns='http://www.w3.org/2000/svg'%3E%3Ctext y='17' font-size='12' opacity='0.14' fill='${encodeURIComponent(c)}'%3E♥%3C/text%3E%3C/svg%3E")`, size: '24px 24px' },
+    { id: 'sparkles', label: 'Sparkles', icon: '✨', fn: (c) => `url("data:image/svg+xml,%3Csvg width='26' height='26' xmlns='http://www.w3.org/2000/svg'%3E%3Ctext y='18' font-size='13' opacity='0.13' fill='${encodeURIComponent(c)}'%3E✨%3C/text%3E%3C/svg%3E")`, size: '26px 26px' },
+    { id: 'cross', label: 'Cross', icon: '✕', fn: (c) => `url("data:image/svg+xml,%3Csvg width='22' height='22' xmlns='http://www.w3.org/2000/svg'%3E%3Cline x1='5' y1='5' x2='15' y2='15' stroke='${encodeURIComponent(c)}' stroke-width='1.2' opacity='0.14'/%3E%3Cline x1='15' y1='5' x2='5' y2='15' stroke='${encodeURIComponent(c)}' stroke-width='1.2' opacity='0.14'/%3E%3C/svg%3E")`, size: '22px 22px' },
+    { id: 'dash', label: 'Dashes', icon: '— ', fn: (c) => `url("data:image/svg+xml,%3Csvg width='22' height='22' xmlns='http://www.w3.org/2000/svg'%3E%3Cline x1='4' y1='11' x2='16' y2='11' stroke='${encodeURIComponent(c)}' stroke-width='1.2' opacity='0.14'/%3E%3C/svg%3E")`, size: '22px 22px' },
+    { id: 'diamond', label: 'Diamonds', icon: '◇', fn: (c) => `url("data:image/svg+xml,%3Csvg width='24' height='24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpolygon points='12,4 19,12 12,20 5,12' stroke='${encodeURIComponent(c)}' stroke-width='1.2' fill='none' opacity='0.14'/%3E%3C/svg%3E")`, size: '24px 24px' },
+    { id: 'moon', label: 'Moons', icon: '☽', fn: (c) => `url("data:image/svg+xml,%3Csvg width='24' height='24' xmlns='http://www.w3.org/2000/svg'%3E%3Ctext y='17' font-size='13' opacity='0.14' fill='${encodeURIComponent(c)}'%3E☽%3C/text%3E%3C/svg%3E")`, size: '24px 24px' },
   ];
 
   function getPatternStyle(patId, color) {
@@ -107,12 +113,51 @@ export default function Profile() {
     return pat?.size || '24px 24px';
   }
 
-  function hexLuminance(hex) {
-    const r = parseInt(hex.slice(1, 3), 16) / 255;
-    const g = parseInt(hex.slice(3, 5), 16) / 255;
-    const b = parseInt(hex.slice(5, 7), 16) / 255;
-    const toLinear = c => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  function parseHex(hex) {
+    if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) return null;
+    return [
+      parseInt(hex.slice(1, 3), 16),
+      parseInt(hex.slice(3, 5), 16),
+      parseInt(hex.slice(5, 7), 16),
+    ];
+  }
+
+  function rgbLuminance(r, g, b) {
+    const toLinear = c => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
     return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  }
+
+  function hexLuminance(hex) {
+    const rgb = parseHex(hex);
+    return rgb ? rgbLuminance(rgb[0], rgb[1], rgb[2]) : 0.2;
+  }
+
+  // Darken faint/pastel theme colors automatically so text stays legible (>= 4.8:1 on cream/white)
+  function getReadableTextColor(hex) {
+    const rgb = parseHex(hex);
+    if (!rgb) return hex;
+    let [r, g, b] = rgb;
+    const bgLum = rgbLuminance(253, 248, 240); // #fdf8f0
+    const contrast = (l1, l2) => (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    let lum = rgbLuminance(r, g, b);
+    let steps = 0;
+    while (contrast(bgLum, lum) < 4.8 && steps < 30) {
+      r = Math.max(0, Math.floor(r * 0.88));
+      g = Math.max(0, Math.floor(g * 0.88));
+      b = Math.max(0, Math.floor(b * 0.88));
+      lum = rgbLuminance(r, g, b);
+      steps++;
+    }
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  function getOnAccentColor(hex) {
+    const rgb = parseHex(hex);
+    if (!rgb) return '#ffffff';
+    return rgbLuminance(rgb[0], rgb[1], rgb[2]) > 0.35 ? '#1f1f14' : '#ffffff';
   }
 
   // Peer Notes
@@ -120,6 +165,9 @@ export default function Profile() {
   const [noteInput, setNoteInput] = useState('');
   const [noteTemplate, setNoteTemplate] = useState('sticky');
   const [sendingNote, setSendingNote] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [editingNoteText, setEditingNoteText] = useState('');
+  const [savingNoteEdit, setSavingNoteEdit] = useState(false);
 
   // Computed theme — merge Firestore colour override into base theme
   const theme = themeColor
@@ -164,6 +212,12 @@ export default function Profile() {
         if (data.greenFlags) setGreenFlags(data.greenFlags);
         if (data.todoList) setTodoList(data.todoList);
         if (data.personalityChips) setPersonalityChips(data.personalityChips);
+        if (data.mbti) setCustomMbti(data.mbti);
+        if (data.loveLanguage) setCustomLoveLanguage(data.loveLanguage);
+        if (data.favoriteFood) setCustomFavoriteFood(data.favoriteFood);
+        if (data.fiveYearDream) setCustomFiveYearDream(data.fiveYearDream);
+        if (data.favSong) setCustomFavSong(data.favSong);
+        if (data.spotifyLink) setCustomSpotifyLink(data.spotifyLink);
       }
     }).catch(() => { }).finally(() => setLoadingOverrides(false));
   }, [id, roommate, currentUser]);
@@ -220,10 +274,10 @@ export default function Profile() {
   }
 
   async function saveThemeColor(color) {
-    // Light-color safety: warn if color is very light
-    if (hexLuminance(color) > 0.8) {
+    // Light-color safety: automatically darken text and show a friendly note
+    if (hexLuminance(color) > 0.5) {
       setColorWarning(true);
-      setTimeout(() => setColorWarning(false), 3000);
+      setTimeout(() => setColorWarning(false), 4000);
     } else {
       setColorWarning(false);
     }
@@ -248,6 +302,8 @@ export default function Profile() {
   }
 
   const accent = theme.accentColor;
+  const accentText = getReadableTextColor(accent);
+  const onAccent = getOnAccentColor(accent);
   const handCss = { fontFamily: theme.handwrittenFont };
   const resolvedPattern = getPatternStyle(bgPattern || 'dots', accent);
   const resolvedPatternSize = getPatternSize(bgPattern || 'dots');
@@ -265,7 +321,7 @@ export default function Profile() {
         {editMode && isOwner(id) && (
           <ProfileEditModal
             roommate={roommate}
-            currentData={{ finalNote: customNote, quote: customQuote, roomVibe: customRoomVibe, themeColor, redFlags, greenFlags, todoList, personalityChips }}
+            currentData={{ finalNote: customNote, quote: customQuote, roomVibe: customRoomVibe, themeColor, redFlags, greenFlags, todoList, personalityChips, mbti: customMbti, loveLanguage: customLoveLanguage, favoriteFood: customFavoriteFood, fiveYearDream: customFiveYearDream, favSong: customFavSong, spotifyLink: customSpotifyLink }}
             onClose={() => setEditMode(false)}
             onSave={async (data) => {
               await setProfile(id, data);
@@ -276,6 +332,12 @@ export default function Profile() {
               if (data.greenFlags !== undefined) setGreenFlags(data.greenFlags);
               if (data.todoList !== undefined) setTodoList(data.todoList);
               if (data.personalityChips !== undefined) setPersonalityChips(data.personalityChips);
+              if (data.mbti !== undefined) setCustomMbti(data.mbti);
+              if (data.loveLanguage !== undefined) setCustomLoveLanguage(data.loveLanguage);
+              if (data.favoriteFood !== undefined) setCustomFavoriteFood(data.favoriteFood);
+              if (data.fiveYearDream !== undefined) setCustomFiveYearDream(data.fiveYearDream);
+              if (data.favSong !== undefined) setCustomFavSong(data.favSong);
+              if (data.spotifyLink !== undefined) setCustomSpotifyLink(data.spotifyLink);
               setEditMode(false);
             }}
           />
@@ -292,14 +354,14 @@ export default function Profile() {
               fontWeight: 900,
               fontSize: isMobile ? 'clamp(2rem, 10vw, 3rem)' : 'clamp(2.5rem, 7vw, 5rem)',
               letterSpacing: '-0.04em',
-              color: accent,
-              lineHeight: 1,
+              color: accentText,
+              lineHeight: 1.05,
               marginBottom: '0.75rem',
             }}>
               {roommate.name}'s Space
             </h1>
           </motion.div>
-          <motion.p variants={fadeUp} style={{ ...handCss, fontSize: '1.5rem', color: 'var(--on-surface-variant)', transform: 'rotate(-1.5deg)' }}>
+          <motion.p variants={fadeUp} style={{ ...handCss, fontSize: '1.65rem', color: 'var(--on-surface-variant)', transform: 'rotate(-1.5deg)' }}>
             {roommate.subtitle}
           </motion.p>
 
@@ -315,6 +377,31 @@ export default function Profile() {
             </>
           )}
 
+          {/* Open Memory Book button (visible to everyone signed in) */}
+          <motion.div variants={fadeUp} style={{ marginTop: '1rem', display: 'flex', justifyContent: 'center' }}>
+            <Link
+              to={`/memories?book=${id}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.45rem',
+                padding: '0.55rem 1.3rem',
+                background: 'white',
+                border: `2px solid ${accent}`,
+                borderRadius: 'var(--radius-full)',
+                fontFamily: 'var(--font-headline)',
+                fontWeight: 800,
+                fontSize: '0.88rem',
+                color: accentText,
+                textDecoration: 'none',
+                boxShadow: '0 4px 14px rgba(57,57,27,0.1)',
+              }}
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: '1.1rem', fontVariationSettings: "'FILL' 1" }}>menu_book</span>
+              Open {roommate.name}&apos;s Memory Book
+            </Link>
+          </motion.div>
+
           {/* Edit mode button + colour wheel */}
           {isOwner(id) && (
             <motion.div variants={fadeUp} style={{ marginTop: '1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem' }}>
@@ -325,7 +412,7 @@ export default function Profile() {
                     display: 'inline-flex', alignItems: 'center', gap: '0.4rem',
                     padding: '0.5rem 1.25rem',
                     background: editMode ? 'var(--error)' : accent,
-                    color: 'white',
+                    color: editMode ? 'white' : onAccent,
                     border: 'none',
                     borderRadius: 'var(--radius-full)',
                     fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.85rem',
@@ -351,7 +438,7 @@ export default function Profile() {
                     fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.8rem',
                     cursor: 'pointer',
                     boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-                    color: accent,
+                    color: accentText,
                     position: 'relative',
                     overflow: 'hidden',
                   }}
@@ -373,7 +460,7 @@ export default function Profile() {
 
               {/* Background Pattern Picker */}
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.4rem' }}>
-                <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.62rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--on-surface-variant)', opacity: 0.6 }}>Background Pattern</p>
+                <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--on-surface-variant)', opacity: 0.75 }}>Background Pattern</p>
                 <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', justifyContent: 'center' }}>
                   {BG_PATTERNS.map(pat => (
                     <button
@@ -390,7 +477,7 @@ export default function Profile() {
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         transition: 'all 0.2s',
                         transform: (bgPattern || 'dots') === pat.id ? 'scale(1.15)' : 'scale(1)',
-                        color: accent,
+                        color: accentText,
                       }}
                     >
                       {pat.icon}
@@ -398,8 +485,8 @@ export default function Profile() {
                   ))}
                 </div>
                 {colorWarning && (
-                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', color: '#be7d2d', fontWeight: 600, maxWidth: '16rem', textAlign: 'center' }}>
-                    ⚠️ That colour is very light — text may be hard to read on your page!
+                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.78rem', color: '#8a5a14', fontWeight: 600, maxWidth: '18rem', textAlign: 'center' }}>
+                    That colour is light — we automatically darkened text so it stays easy to read!
                   </p>
                 )}
               </div>
@@ -439,8 +526,9 @@ export default function Profile() {
               <div style={{ aspectRatio: '1', overflow: 'hidden', background: 'var(--surface-variant)', position: 'relative' }}>
                 {profileImg ? (
                   <img
-                    src={profileImg}
+                    src={optimizeCloudinaryUrl(profileImg, 800)}
                     alt={roommate.name}
+                    decoding="async"
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : (
@@ -464,7 +552,7 @@ export default function Profile() {
               </div>
               <div style={{ textAlign: 'center', marginTop: '0.75rem' }}>
                 <p style={{ ...handCss, fontSize: '1.75rem', color: 'var(--on-surface)' }}>{roommate.polaroidCaption}</p>
-                <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--outline)', marginTop: '0.2rem' }}>
+                <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.76rem', letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--on-surface-variant)', marginTop: '0.2rem' }}>
                   {roommate.name} {roommate.surname}
                 </p>
               </div>
@@ -482,27 +570,28 @@ export default function Profile() {
               <div style={{ position: 'absolute', top: '0.75rem', right: '0.75rem', color: accent, opacity: 0.08 }}>
                 <span className="material-symbols-outlined" style={{ fontSize: '4rem' }}>fingerprint</span>
               </div>
-              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: accent, marginBottom: '1rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.92rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: accentText, marginBottom: '1rem' }}>
                 Core Identity
               </h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
                 {[
                   { label: 'Name', value: `${roommate.name} ${roommate.surname}`.trim() },
                   { label: 'Nickname', value: roommate.nickname },
                   { label: 'Room Vibe', value: customRoomVibe || roommate.roomVibe },
-                  { label: 'MBTI', value: roommate.mbti || 'TBD — ask her!' },
+                  { label: 'MBTI', value: customMbti || roommate.mbti || 'TBD — ask her!' },
                   { label: 'Birthday', value: roommate.birthday || 'TBD ✦' },
                   { label: 'Level', value: roommate.level ? `${roommate.level}` : 'TBD' },
                   { label: 'Department', value: roommate.department || 'TBD' },
                 ].map(item => (
-                  <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(189,187,146,0.2)', paddingBottom: '0.5rem' }}>
-                    <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', color: 'var(--on-surface-variant)' }}>{item.label}</span>
+                  <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid rgba(189,187,146,0.2)', paddingBottom: '0.55rem', gap: '0.75rem' }}>
+                    <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.85rem', fontWeight: 500, color: 'var(--on-surface-variant)' }}>{item.label}</span>
                     <span style={{
-                      fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.875rem',
-                      background: item.label === 'MBTI' ? `${accent}22` : 'transparent',
-                      color: item.label === 'MBTI' ? accent : 'var(--on-surface)',
-                      padding: item.label === 'MBTI' ? '0.15rem 0.6rem' : '0',
+                      fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.95rem',
+                      background: item.label === 'MBTI' ? `${accent}26` : 'transparent',
+                      color: item.label === 'MBTI' ? accentText : 'var(--on-surface)',
+                      padding: item.label === 'MBTI' ? '0.2rem 0.7rem' : '0',
                       borderRadius: item.label === 'MBTI' ? 'var(--radius-full)' : '0',
+                      textAlign: 'right',
                     }}>{item.value}</span>
                   </div>
                 ))}
@@ -511,38 +600,38 @@ export default function Profile() {
 
             {/* Personality Chips */}
             <div style={{ padding: '1.25rem', background: 'rgba(255,255,255,0.6)', borderRadius: '0.5rem', boxShadow: '0 2px 8px rgba(57,57,27,0.05)', border: '1px dashed rgba(189,187,146,0.5)' }}>
-              <h3 style={{ fontFamily: 'var(--font-label)', fontWeight: 800, fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--on-surface-variant)', marginBottom: '0.75rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-label)', fontWeight: 800, fontSize: '0.82rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--on-surface-variant)', marginBottom: '0.75rem' }}>
                 Personality Stickers
               </h3>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
                 {(personalityChips || roommate.personalityChips)?.map(chip => (
-                  <TraitChip key={chip} label={chip} accent={accent} />
+                  <TraitChip key={chip} label={chip} accent={accent} textColor={accentText} />
                 ))}
                 {roommate.traits?.map(t => (
-                  <TraitChip key={t} label={t} accent='var(--tertiary)' />
+                  <TraitChip key={t} label={t} accent='var(--tertiary)' textColor='#5a3f60' />
                 ))}
               </div>
             </div>
 
             {/* Deep Dive */}
             <div style={{ background: 'white', padding: '1.25rem', borderRadius: '0.5rem', boxShadow: '0 2px 12px rgba(57,57,27,0.07)' }}>
-              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1rem', color: accent, marginBottom: '1rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: accentText, marginBottom: '1rem' }}>
                 Personality Deep Dive
               </h3>
               {[
-                { label: 'Love Language', value: roommate.loveLanguage || 'TBD ✦', icon: 'favorite' },
-                { label: 'Favourite Food', value: roommate.favoriteFood || roommate.comfortFood || 'TBD ✦', icon: roommate.comfortFoodIcon || 'restaurant' },
-                { label: 'MBTI', value: roommate.mbti || 'TBD', icon: 'psychology' },
-                { label: '5-Year Dream', value: roommate.fiveYearDream || 'Coming soon...', icon: 'star' },
+                { label: 'Love Language', value: customLoveLanguage || roommate.loveLanguage || 'TBD ✦', icon: 'favorite' },
+                { label: 'Favourite Food', value: customFavoriteFood || roommate.favoriteFood || roommate.comfortFood || 'TBD ✦', icon: roommate.comfortFoodIcon || 'restaurant' },
+                { label: 'MBTI', value: customMbti || roommate.mbti || 'TBD', icon: 'psychology' },
+                { label: '5-Year Dream', value: customFiveYearDream || roommate.fiveYearDream || 'Coming soon...', icon: 'star' },
                 { label: 'Room Vibe', value: customRoomVibe || roommate.roomVibe || 'TBD', icon: 'home' },
               ].map(item => (
-                <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                  <div style={{ width: '2rem', height: '2rem', borderRadius: '50%', background: `${accent}1a`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: accent, fontVariationSettings: "'FILL' 1" }}>{item.icon}</span>
+                <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.85rem' }}>
+                  <div style={{ width: '2.2rem', height: '2.2rem', borderRadius: '50%', background: `${accent}22`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <span className="material-symbols-outlined" style={{ fontSize: '1.1rem', color: accentText, fontVariationSettings: "'FILL' 1" }}>{item.icon}</span>
                   </div>
                   <div>
-                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--on-surface-variant)' }}>{item.label}</p>
-                    <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.9rem', color: 'var(--on-surface)' }}>{item.value}</p>
+                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--on-surface-variant)' }}>{item.label}</p>
+                    <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.98rem', color: 'var(--on-surface)' }}>{item.value}</p>
                   </div>
                 </div>
               ))}
@@ -560,21 +649,21 @@ export default function Profile() {
               paddingTop: '2rem',
               paddingBottom: '2rem',
             }}>
-              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1rem', color: accent, marginBottom: '1rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: accentText, marginBottom: '1rem' }}>
                 First Impression vs. Now
               </h3>
               <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '1rem' }}>
-                <div style={{ padding: '1rem', background: 'rgba(255,255,255,0.5)', borderRadius: '0.5rem' }}>
-                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--on-surface-variant)', marginBottom: '0.4rem' }}>
+                <div style={{ padding: '1rem', background: 'rgba(255,255,255,0.65)', borderRadius: '0.5rem' }}>
+                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--on-surface-variant)', marginBottom: '0.4rem' }}>
                     They Thought
                   </p>
-                  <p style={{ ...handCss, fontSize: '1.3rem', color: 'var(--on-surface)' }}>{roommate.firstImpression}</p>
+                  <p style={{ ...handCss, fontSize: '1.45rem', color: 'var(--on-surface)', lineHeight: 1.35 }}>{roommate.firstImpression}</p>
                 </div>
-                <div style={{ padding: '1rem', background: `${accent}15`, borderRadius: '0.5rem', borderLeft: `3px solid ${accent}` }}>
-                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: accent, marginBottom: '0.4rem' }}>
+                <div style={{ padding: '1rem', background: `${accent}18`, borderRadius: '0.5rem', borderLeft: `3px solid ${accent}` }}>
+                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: accentText, marginBottom: '0.4rem' }}>
                     Reality
                   </p>
-                  <p style={{ ...handCss, fontSize: '1.3rem', color: accent, fontWeight: 700 }}>{roommate.reality}</p>
+                  <p style={{ ...handCss, fontSize: '1.45rem', color: accentText, fontWeight: 700, lineHeight: 1.35 }}>{roommate.reality}</p>
                 </div>
               </div>
             </div>
@@ -590,10 +679,10 @@ export default function Profile() {
               <div style={{ position: 'absolute', top: '0.75rem', right: '0.75rem', color: accent, opacity: 0.2 }}>
                 <span className="material-symbols-outlined" style={{ fontSize: '3rem', fontVariationSettings: "'FILL' 1" }}>{theme.heroIcon}</span>
               </div>
-              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: accent, marginBottom: '0.75rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.92rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: accentText, marginBottom: '0.75rem' }}>
                 Known for...
               </h3>
-              <p style={{ ...handCss, fontSize: '1.4rem', color: 'var(--on-surface)', lineHeight: 1.4 }}>{roommate.knownFor}</p>
+              <p style={{ ...handCss, fontSize: '1.55rem', color: 'var(--on-surface)', lineHeight: 1.4 }}>{roommate.knownFor}</p>
             </div>
 
             {/* Red & Green Flags */}
@@ -604,23 +693,23 @@ export default function Profile() {
                   <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.875rem', color: '#c62828' }}>Red Flags</h3>
                 </div>
                 {(redFlags || roommate.redFlags)?.map((f, i) => (
-                  <p key={i} style={{ ...handCss, fontSize: '0.95rem', color: '#b71c1c', marginBottom: '0.4rem', lineHeight: 1.4 }}>• {f}</p>
+                  <p key={i} style={{ ...handCss, fontSize: '1.35rem', color: '#9c1717', marginBottom: '0.5rem', lineHeight: 1.35 }}>• {f}</p>
                 ))}
               </div>
               <div style={{ background: '#e8f5e9', padding: '1.25rem', borderRadius: '0.5rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.75rem' }}>
-                  <span className="material-symbols-outlined" style={{ fontSize: '1.1rem', color: '#2e7d32', fontVariationSettings: "'FILL' 1" }}>flag</span>
-                  <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.875rem', color: '#2e7d32' }}>Green Flags</h3>
+                  <span className="material-symbols-outlined" style={{ fontSize: '1.15rem', color: '#2e7d32', fontVariationSettings: "'FILL' 1" }}>flag</span>
+                  <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1rem', color: '#1e5b22' }}>Green Flags</h3>
                 </div>
                 {(greenFlags || roommate.greenFlags)?.map((f, i) => (
-                  <p key={i} style={{ ...handCss, fontSize: '0.95rem', color: '#1b5e20', marginBottom: '0.4rem', lineHeight: 1.4 }}>• {f}</p>
+                  <p key={i} style={{ ...handCss, fontSize: '1.35rem', color: '#184c1b', marginBottom: '0.5rem', lineHeight: 1.35 }}>• {f}</p>
                 ))}
               </div>
             </div>
 
             {/* Messiness + Chaos */}
             <div style={{ background: 'white', padding: '1.25rem', borderRadius: '0.5rem', boxShadow: '0 2px 8px rgba(57,57,27,0.05)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <MessBar value={roommate.messiness} label={roommate.messinessLabel} accent={accent} />
+              <MessBar value={roommate.messiness} label={roommate.messinessLabel} accent={accent} textColor={accentText} />
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
                   <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--on-surface-variant)' }}>
@@ -650,34 +739,34 @@ export default function Profile() {
               paddingBottom: '2rem',
             }}>
               <div style={{ position: 'absolute', top: '0.5rem', left: '1.25rem', color: accent, fontSize: '3rem', opacity: 0.15, fontFamily: 'Georgia, serif', lineHeight: 1 }}>"</div>
-              <p style={{ ...handCss, fontSize: '1.4rem', color: 'var(--on-surface)', lineHeight: 1.5, marginLeft: '1rem' }}>
+              <p style={{ ...handCss, fontSize: '1.55rem', color: 'var(--on-surface)', lineHeight: 1.5, marginLeft: '1rem' }}>
                 {customQuote || roommate.quote}
               </p>
               <div style={{ marginTop: '0.75rem', textAlign: 'right' }}>
-                <span style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.8rem', color: accent }}>— {roommate.name}</span>
+                <span style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.9rem', color: accentText }}>— {roommate.name}</span>
               </div>
             </div>
 
             {/* Personal Timeline */}
             <div style={{ padding: '1.25rem' }}>
-              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1rem', color: accent, marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span className="material-symbols-outlined" style={{ fontSize: '1.1rem' }}>history</span>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: accentText, marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span className="material-symbols-outlined" style={{ fontSize: '1.2rem' }}>history</span>
                 {roommate.name}'s Timeline
               </h3>
-              <div style={{ position: 'relative', paddingLeft: '1.5rem', borderLeft: `2px solid ${accent}33` }}>
+              <div style={{ position: 'relative', paddingLeft: '1.5rem', borderLeft: `2px solid ${accent}44` }}>
                 {roommate.timeline?.map((item, i) => (
                   <div key={i} style={{ position: 'relative', marginBottom: '1.25rem' }}>
                     <div style={{
                       position: 'absolute', left: '-1.85rem', top: '0.1rem',
-                      width: '1.5rem', height: '1.5rem', borderRadius: '50%',
+                      width: '1.6rem', height: '1.6rem', borderRadius: '50%',
                       background: item.active ? accent : 'var(--surface-container)',
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      border: `2px solid ${accent}66`,
+                      border: `2px solid ${accent}88`,
                     }}>
-                      <span className="material-symbols-outlined" style={{ fontSize: '0.7rem', color: item.active ? 'white' : accent }}>{item.icon}</span>
+                      <span className="material-symbols-outlined" style={{ fontSize: '0.85rem', color: item.active ? onAccent : accentText }}>{item.icon}</span>
                     </div>
-                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', color: accent, letterSpacing: '0.08em' }}>{item.date}</p>
-                    <p style={{ fontFamily: 'var(--font-body)', fontSize: '0.875rem', color: 'var(--on-surface)', marginTop: '0.15rem', lineHeight: 1.4 }}>{item.event}</p>
+                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: accentText, letterSpacing: '0.08em' }}>{item.date}</p>
+                    <p style={{ fontFamily: 'var(--font-body)', fontSize: '0.95rem', color: 'var(--on-surface)', marginTop: '0.15rem', lineHeight: 1.45 }}>{item.event}</p>
                   </div>
                 ))}
               </div>
@@ -689,14 +778,14 @@ export default function Profile() {
 
             {/* Quick Stats */}
             <div style={{ background: `${accent}12`, padding: '1.25rem', borderRadius: '0.5rem', border: `2px solid ${accent}22` }}>
-              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: accent, marginBottom: '1rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.92rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: accentText, marginBottom: '1rem' }}>
                 Quick Stats
               </h3>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 {roommate.stats?.map(stat => (
-                  <div key={stat.label} style={{ textAlign: 'center', padding: '0.75rem', background: 'rgba(255,255,255,0.5)', borderRadius: '0.5rem' }}>
-                    <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 900, fontSize: '1.5rem', color: accent, lineHeight: 1 }}>{stat.value}</p>
-                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--on-surface-variant)', marginTop: '0.25rem' }}>{stat.label}</p>
+                  <div key={stat.label} style={{ textAlign: 'center', padding: '0.8rem', background: 'rgba(255,255,255,0.65)', borderRadius: '0.5rem' }}>
+                    <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 900, fontSize: '1.65rem', color: accentText, lineHeight: 1.05 }}>{stat.value}</p>
+                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--on-surface-variant)', marginTop: '0.3rem' }}>{stat.label}</p>
                   </div>
                 ))}
               </div>
@@ -722,11 +811,11 @@ export default function Profile() {
               border: '1px dashed rgba(189,187,146,0.6)',
               transform: isMobile ? 'none' : 'rotate(-1.5deg)',
             }}>
-              <p style={{ ...handCss, fontSize: '1.2rem', color: accent, marginBottom: '0.75rem' }}>{roommate.name}'s To-Do:</p>
-              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              <p style={{ ...handCss, fontSize: '1.4rem', color: accentText, marginBottom: '0.75rem', fontWeight: 700 }}>{roommate.name}'s To-Do:</p>
+              <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 {(todoList || roommate.todoList)?.map((item, i) => (
-                  <li key={i} style={{ ...handCss, fontSize: '0.95rem', color: 'var(--on-surface)', display: 'flex', alignItems: 'flex-start', gap: '0.4rem' }}>
-                    <span style={{ color: accent, flexShrink: 0 }}>◻</span> {item}
+                  <li key={i} style={{ ...handCss, fontSize: '1.2rem', color: 'var(--on-surface)', display: 'flex', alignItems: 'flex-start', gap: '0.45rem', lineHeight: 1.3 }}>
+                    <span style={{ color: accentText, flexShrink: 0 }}>◻</span> {item}
                   </li>
                 ))}
               </ul>
@@ -735,17 +824,28 @@ export default function Profile() {
             {/* Playlist */}
             <div style={{ background: `${theme.accentContainer}55`, padding: '1.25rem', borderRadius: '0.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-                <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.875rem', color: accent }}>{roommate.name}'s Vibe</h3>
-                <span className="material-symbols-outlined" style={{ fontSize: '1.25rem', color: accent, fontVariationSettings: "'FILL' 1" }}>music_note</span>
+                <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.98rem', color: accentText }}>{roommate.name}'s Vibe</h3>
+                <span className="material-symbols-outlined" style={{ fontSize: '1.25rem', color: accentText, fontVariationSettings: "'FILL' 1" }}>music_note</span>
               </div>
+              {(customFavSong || roommate.favSong) && (
+                <div style={{ background: 'rgba(255,255,255,0.85)', padding: '0.7rem 0.85rem', borderRadius: '0.5rem', marginBottom: '0.55rem', borderLeft: `3px solid ${accent}` }}>
+                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: accentText, marginBottom: '0.15rem' }}>Now Playing</p>
+                  <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.92rem', color: 'var(--on-surface)' }}>{customFavSong || roommate.favSong}</p>
+                  {(customSpotifyLink || roommate.spotifyLink) && (
+                    <a href={customSpotifyLink || roommate.spotifyLink} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-block', marginTop: '0.25rem', fontFamily: 'var(--font-label)', fontSize: '0.78rem', fontWeight: 700, color: '#16803c', textDecoration: 'underline' }}>
+                      Listen →
+                    </a>
+                  )}
+                </div>
+              )}
               {roommate.playlist?.map((p, i) => (
-                <div key={i} style={{ background: 'rgba(255,255,255,0.6)', padding: '0.6rem 0.75rem', borderRadius: '0.5rem', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                  <div style={{ width: '1.75rem', height: '1.75rem', borderRadius: '0.35rem', background: accent, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.7rem', color: 'white' }}>
+                <div key={i} style={{ background: 'rgba(255,255,255,0.75)', padding: '0.65rem 0.8rem', borderRadius: '0.5rem', marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                  <div style={{ width: '1.85rem', height: '1.85rem', borderRadius: '0.35rem', background: accent, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.78rem', color: onAccent }}>
                     {String(i + 1).padStart(2, '0')}
                   </div>
                   <div>
-                    <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.8rem', color: 'var(--on-surface)' }}>{p.title}</p>
-                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', color: 'var(--on-surface-variant)' }}>{p.vibe}</p>
+                    <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.9rem', color: 'var(--on-surface)' }}>{p.title}</p>
+                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.76rem', color: 'var(--on-surface-variant)' }}>{p.vibe}</p>
                   </div>
                 </div>
               ))}
@@ -755,16 +855,16 @@ export default function Profile() {
             {(roommate.firstImpressions?.length > 0 || roommate.myFirstImpressionOf) && (
               <div style={{ background: `${accent}10`, padding: '1.25rem', borderRadius: '0.5rem', border: `1.5px dashed ${accent}33` }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '1rem' }}>
-                  <span className="material-symbols-outlined" style={{ fontSize: '1.1rem', color: accent, fontVariationSettings: "'FILL' 1" }}>visibility</span>
-                  <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.85rem', color: accent }}>My First Impressions</h3>
+                  <span className="material-symbols-outlined" style={{ fontSize: '1.15rem', color: accentText, fontVariationSettings: "'FILL' 1" }}>visibility</span>
+                  <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '0.95rem', color: accentText }}>My First Impressions</h3>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
                   {(roommate.firstImpressions || [roommate.myFirstImpressionOf]).map((imp, i) => imp && (
                     <div key={i}>
-                      <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--on-surface-variant)', marginBottom: '0.4rem' }}>
+                      <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--on-surface-variant)', marginBottom: '0.4rem' }}>
                         On {imp.personName}...
                       </p>
-                      <p style={{ ...handCss, fontSize: '1.05rem', color: 'var(--on-surface)', lineHeight: 1.5 }}>
+                      <p style={{ ...handCss, fontSize: '1.25rem', color: 'var(--on-surface)', lineHeight: 1.45 }}>
                         {imp.text}
                       </p>
                     </div>
@@ -793,9 +893,9 @@ export default function Profile() {
             <div style={{ position: 'absolute', top: '-0.75rem', left: '-1rem', width: '6rem', height: '1.5rem', background: theme.washibg, transform: 'rotate(-15deg)', backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 8px, rgba(255,255,255,0.15) 8px, rgba(255,255,255,0.15) 16px)' }} />
             <div style={{ position: 'absolute', bottom: '-0.75rem', right: '-1rem', width: '6rem', height: '1.5rem', background: `${theme.accentContainer}99`, transform: 'rotate(-15deg)' }} />
 
-            <h3 style={{ ...handCss, fontSize: '2rem', color: accent, marginBottom: '1rem' }}>Final Notes...</h3>
+            <h3 style={{ ...handCss, fontSize: '2.2rem', color: accentText, marginBottom: '1rem' }}>Final Notes...</h3>
 
-            <p style={{ ...handCss, fontSize: '1.35rem', color: 'var(--on-surface)', lineHeight: 1.7 }}>
+            <p style={{ ...handCss, fontSize: '1.5rem', color: 'var(--on-surface)', lineHeight: 1.65 }}>
               {customNote || roommate.finalNote}
             </p>
 
@@ -821,15 +921,15 @@ export default function Profile() {
               position: 'relative',
             }}>
               <div style={{ position: 'absolute', top: '-0.75rem', left: '50%', transform: 'translateX(-50%)', background: 'white', padding: '0 0.75rem' }}>
-                <span className="material-symbols-outlined" style={{ fontSize: '1.5rem', color: accent, fontVariationSettings: "'FILL' 1" }}>favorite</span>
+                <span className="material-symbols-outlined" style={{ fontSize: '1.5rem', color: accentText, fontVariationSettings: "'FILL' 1" }}>favorite</span>
               </div>
-              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 900, fontSize: '1rem', color: accent, textAlign: 'center', marginBottom: '1rem', letterSpacing: '-0.02em' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 900, fontSize: '1.1rem', color: accentText, textAlign: 'center', marginBottom: '1rem', letterSpacing: '-0.02em' }}>
                 A Love Letter to the Room
               </h3>
-              <p style={{ ...handCss, fontSize: '1.25rem', color: 'var(--on-surface)', lineHeight: 1.7, textAlign: 'center' }}>
+              <p style={{ ...handCss, fontSize: '1.4rem', color: 'var(--on-surface)', lineHeight: 1.65, textAlign: 'center' }}>
                 {roommate.loveLetter}
               </p>
-              <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.8rem', color: accent, textAlign: 'right', marginTop: '1rem' }}>
+              <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.9rem', color: accentText, textAlign: 'right', marginTop: '1rem' }}>
                 — {roommate.name}
               </p>
             </div>
@@ -843,10 +943,10 @@ export default function Profile() {
         >
           <div style={{ marginBottom: '1.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.4rem' }}>
-              <span className="material-symbols-outlined" style={{ fontSize: '1.2rem', color: accent, fontVariationSettings: "'FILL' 1" }}>sticky_note_2</span>
-              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: accent }}>Notes from the Girlies</h3>
+              <span className="material-symbols-outlined" style={{ fontSize: '1.25rem', color: accentText, fontVariationSettings: "'FILL' 1" }}>sticky_note_2</span>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.2rem', color: accentText }}>Notes from the Girlies</h3>
             </div>
-            <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', color: 'var(--on-surface-variant)' }}>Leave {roommate.name} a note, a first impression, or a love message — choose your style!</p>
+            <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.88rem', color: 'var(--on-surface-variant)' }}>Leave {roommate.name} a note, a first impression, or a love message — choose your style!</p>
           </div>
 
           {/* Note Input — only for logged-in non-owners and non-admins */}
@@ -928,7 +1028,7 @@ export default function Profile() {
                     } catch (e) { console.error(e); }
                     setSendingNote(false);
                   }}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.55rem 1.2rem', background: noteInput.trim() ? accent : 'rgba(189,187,146,0.3)', color: noteInput.trim() ? 'white' : 'var(--outline)', border: 'none', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.85rem', cursor: noteInput.trim() ? 'pointer' : 'not-allowed', boxShadow: noteInput.trim() ? `0 4px 14px ${accent}44` : 'none', transition: 'all 0.2s' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.6rem 1.3rem', background: noteInput.trim() ? accent : 'rgba(189,187,146,0.3)', color: noteInput.trim() ? onAccent : 'var(--outline)', border: 'none', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.9rem', cursor: noteInput.trim() ? 'pointer' : 'not-allowed', boxShadow: noteInput.trim() ? `0 4px 14px ${accent}44` : 'none', transition: 'all 0.2s' }}
                 >
                   <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>send</span>
                   {sendingNote ? 'Sending...' : 'Drop the note'}
@@ -973,28 +1073,78 @@ export default function Profile() {
                       <div style={{ position: 'absolute', top: '-0.5rem', left: '50%', transform: 'translateX(-50%)', width: '9px', height: '9px', borderRadius: '50%', background: tpl.pinColor, boxShadow: '0 2px 5px rgba(0,0,0,0.22)' }} />
                       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '0.5rem', borderBottom: `1px solid ${tpl.border}33`, paddingBottom: '0.4rem' }}>
                         <div>
-                          <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.67rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: tpl.accent }}>
+                          <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.07em', color: tpl.accent }}>
                             {note.author}
                           </p>
                           {note.createdAt?.toDate && (
-                            <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.55rem', color: 'var(--outline)', opacity: 0.65, marginTop: '0.1rem' }}>
+                            <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.7rem', color: 'var(--on-surface-variant)', opacity: 0.75, marginTop: '0.1rem' }}>
                               {note.createdAt.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
                             </p>
                           )}
                         </div>
-                        {currentUser?.nickname?.toLowerCase() === note.authorNickname?.toLowerCase() && (
-                          <button
-                            onClick={async () => {
-                              await deleteProfileNote(note.id);
-                              setPeerNotes(prev => prev.filter(n => n.id !== note.id));
-                            }}
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', opacity: 0.4, padding: '0.15rem', display: 'flex', flexShrink: 0 }}
-                          >
-                            <span className="material-symbols-outlined" style={{ fontSize: '0.85rem', color: '#be2d06' }}>close</span>
-                          </button>
-                        )}
+                        <div style={{ display: 'flex', gap: '0.2rem', flexShrink: 0 }}>
+                          {currentUser?.nickname?.toLowerCase() === note.authorNickname?.toLowerCase() && (
+                            <button
+                              type="button"
+                              title="Edit note"
+                              onClick={() => {
+                                setEditingNoteId(note.id);
+                                setEditingNoteText(note.text);
+                              }}
+                              style={{ background: 'none', border: 'none', cursor: 'pointer', opacity: 0.65, padding: '0.15rem', display: 'flex' }}
+                            >
+                              <span className="material-symbols-outlined" style={{ fontSize: '0.95rem', color: tpl.accent }}>edit</span>
+                            </button>
+                          )}
+                          {(isOwner(id) || isAdmin()) && (
+                            <button
+                              type="button"
+                              title="Delete note"
+                              onClick={async () => {
+                                if (!confirm('Tear out this note?')) return;
+                                await deleteProfileNote(note.id);
+                                setPeerNotes(prev => prev.filter(n => n.id !== note.id));
+                              }}
+                              style={{ background: 'none', border: 'none', cursor: 'pointer', opacity: 0.55, padding: '0.15rem', display: 'flex' }}
+                            >
+                              <span className="material-symbols-outlined" style={{ fontSize: '0.95rem', color: '#be2d06' }}>close</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <p style={{ fontFamily: "'Nanum Pen Script', cursive", fontSize: '1rem', color: 'var(--on-surface)', lineHeight: 1.6, maxHeight: '180px', overflowY: 'auto', paddingRight: '4px', whiteSpace: 'pre-wrap' }}>{note.text}</p>
+                      {editingNoteId === note.id ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                          <textarea
+                            value={editingNoteText}
+                            onChange={e => setEditingNoteText(e.target.value)}
+                            rows={3}
+                            maxLength={2000}
+                            style={{ width: '100%', boxSizing: 'border-box', background: 'rgba(255,255,255,0.85)', border: `1px solid ${tpl.border}`, borderRadius: '0.35rem', padding: '0.4rem', fontFamily: "'Nanum Pen Script', cursive", fontSize: '1.2rem', color: 'var(--on-surface)', resize: 'vertical' }}
+                          />
+                          <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
+                            <button type="button" onClick={() => setEditingNoteId(null)} style={{ padding: '0.25rem 0.6rem', borderRadius: '999px', border: '1px solid rgba(0,0,0,0.2)', background: 'transparent', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
+                            <button
+                              type="button"
+                              disabled={savingNoteEdit || !editingNoteText.trim()}
+                              onClick={async () => {
+                                setSavingNoteEdit(true);
+                                try {
+                                  const cleaned = editingNoteText.trim();
+                                  await updateProfileNote(note.id, cleaned);
+                                  setPeerNotes(prev => prev.map(n => n.id === note.id ? { ...n, text: cleaned } : n));
+                                  setEditingNoteId(null);
+                                } catch (e) { console.error(e); }
+                                setSavingNoteEdit(false);
+                              }}
+                              style={{ padding: '0.25rem 0.7rem', borderRadius: '999px', border: 'none', background: tpl.accent, color: 'white', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                            >
+                              {savingNoteEdit ? 'Saving...' : 'Save'}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p style={{ fontFamily: "'Nanum Pen Script', cursive", fontSize: '1.2rem', color: 'var(--on-surface)', lineHeight: 1.5, maxHeight: '180px', overflowY: 'auto', paddingRight: '4px', whiteSpace: 'pre-wrap' }}>{note.text}</p>
+                      )}
                     </div>
                   </div>
                 );

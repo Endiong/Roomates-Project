@@ -11,6 +11,10 @@ export default function ProfileEditModal({ roommate, currentData, onClose, onSav
     greenFlags: (currentData?.greenFlags || roommate.greenFlags || []).join('\n'),
     todoList: (currentData?.todoList || roommate.todoList || []).join('\n'),
     personalityChips: (currentData?.personalityChips || roommate.personalityChips || []).join(', '),
+    mbti: currentData?.mbti || roommate.mbti || '',
+    loveLanguage: currentData?.loveLanguage || roommate.loveLanguage || '',
+    favoriteFood: currentData?.favoriteFood || roommate.favoriteFood || '',
+    fiveYearDream: currentData?.fiveYearDream || roommate.fiveYearDream || '',
     favSong: currentData?.favSong || roommate.favSong || '',
     spotifyLink: currentData?.spotifyLink || roommate.spotifyLink || '',
   });
@@ -102,6 +106,35 @@ export default function ProfileEditModal({ roommate, currentData, onClose, onSav
                 rows={4}
                 placeholder="Clean the dishes..."
                 style={{ width: '100%', padding: '0.75rem', borderRadius: '0.5rem', border: '1px solid var(--outline-variant)', background: 'transparent', fontFamily: 'var(--font-body)', fontSize: '0.95rem', resize: 'vertical' }}
+              />
+            </div>
+
+            {/* Personality Deep Dive */}
+            <div style={{ background: 'rgba(129,90,91,0.05)', borderRadius: '0.75rem', padding: '1rem', border: '1px solid rgba(189,187,146,0.35)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--primary)', margin: 0 }}>
+                Personality Deep Dive
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+                <input
+                  type="text" value={formData.mbti} onChange={e => setFormData({ ...formData, mbti: e.target.value })}
+                  placeholder="MBTI (e.g. ENFP)"
+                  style={{ width: '100%', padding: '0.65rem', borderRadius: '0.5rem', border: '1px solid var(--outline-variant)', background: 'transparent', fontFamily: 'var(--font-body)', fontSize: '0.9rem', boxSizing: 'border-box' }}
+                />
+                <input
+                  type="text" value={formData.loveLanguage} onChange={e => setFormData({ ...formData, loveLanguage: e.target.value })}
+                  placeholder="Love language"
+                  style={{ width: '100%', padding: '0.65rem', borderRadius: '0.5rem', border: '1px solid var(--outline-variant)', background: 'transparent', fontFamily: 'var(--font-body)', fontSize: '0.9rem', boxSizing: 'border-box' }}
+                />
+              </div>
+              <input
+                type="text" value={formData.favoriteFood} onChange={e => setFormData({ ...formData, favoriteFood: e.target.value })}
+                placeholder="Favourite food"
+                style={{ width: '100%', padding: '0.65rem', borderRadius: '0.5rem', border: '1px solid var(--outline-variant)', background: 'transparent', fontFamily: 'var(--font-body)', fontSize: '0.9rem', boxSizing: 'border-box' }}
+              />
+              <input
+                type="text" value={formData.fiveYearDream} onChange={e => setFormData({ ...formData, fiveYearDream: e.target.value })}
+                placeholder="5-year dream"
+                style={{ width: '100%', padding: '0.65rem', borderRadius: '0.5rem', border: '1px solid var(--outline-variant)', background: 'transparent', fontFamily: 'var(--font-body)', fontSize: '0.9rem', boxSizing: 'border-box' }}
               />
             </div>
 

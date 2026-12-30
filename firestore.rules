@@ -40,13 +40,17 @@ rules_version = '2';
 //   - greenFlags: list (max 30 items)
 //   - todoList: list (max 50 items)
 //   - personalityChips: list (max 30 items)
+//   - mbti: string (0..40 chars)
+//   - loveLanguage: string (0..100 chars)
+//   - favoriteFood: string (0..120 chars)
+//   - fiveYearDream: string (0..300 chars)
 //   - updatedAt: timestamp
 //
 // Collection: memories
 // Document ID: auto-generated {memoryId}
 // Fields:
 //   - type: string (required, enum: ['photo', 'text'], immutable on update)
-//   - caption: string (required, 1..300 chars)
+//   - caption: string (required, 0..300 chars; optional on quick upload)
 //   - author: string (required, 1..60 chars)
 //   - authorNickname: string (required, 1..40 chars, immutable on update)
 //   - visible: bool (required; only admins may toggle visibility on update)
@@ -70,6 +74,7 @@ rules_version = '2';
 //   - text: string (required, 1..2000 chars)
 //   - template: string (required, 1..40 chars)
 //   - createdAt: timestamp (required, recent on create, immutable on update)
+//   - updatedAt: timestamp (optional)
 //
 // Collection: moods
 // Document ID: {moodId} (matches owner's UID / lowercase nickname)
@@ -198,6 +203,7 @@ service cloud.firestore {
           'roomVibe', 'quote', 'finalNote', 'themeColor', 'bgPattern',
           'isDarkTheme', 'avatar', 'favSong', 'spotifyLink',
           'redFlags', 'greenFlags', 'todoList', 'personalityChips',
+          'mbti', 'loveLanguage', 'favoriteFood', 'fiveYearDream',
           'updatedAt'
         ]) &&
         isOptionalString(data, 'roomVibe', 0, 120) &&
@@ -209,6 +215,10 @@ service cloud.firestore {
         (!('avatar' in data) || isValidUrl(data.avatar)) &&
         isOptionalString(data, 'favSong', 0, 200) &&
         isOptionalUrl(data, 'spotifyLink') &&
+        isOptionalString(data, 'mbti', 0, 40) &&
+        isOptionalString(data, 'loveLanguage', 0, 100) &&
+        isOptionalString(data, 'favoriteFood', 0, 120) &&
+        isOptionalString(data, 'fiveYearDream', 0, 300) &&
         isOptionalList(data, 'redFlags', 30) &&
         isOptionalList(data, 'greenFlags', 30) &&
         isOptionalList(data, 'todoList', 50) &&
@@ -224,7 +234,7 @@ service cloud.firestore {
           'template', 'customX', 'customY', 'createdAt', 'updatedAt'
         ]) &&
         data.type in ['photo', 'text'] &&
-        isValidString(data.caption, 1, 300) &&
+        isValidString(data.caption, 0, 300) &&
         isValidString(data.author, 1, 60) &&
         isValidString(data.authorNickname, 1, 40) &&
         data.visible is bool &&
@@ -244,13 +254,14 @@ service cloud.firestore {
 
     function isValidProfileNote(data) {
       return hasRequiredFields(data, ['roommateId', 'author', 'authorNickname', 'text', 'template', 'createdAt']) &&
-        hasOnlyAllowedFields(data, ['roommateId', 'author', 'authorNickname', 'text', 'template', 'createdAt']) &&
+        hasOnlyAllowedFields(data, ['roommateId', 'author', 'authorNickname', 'text', 'template', 'createdAt', 'updatedAt']) &&
         isValidString(data.roommateId, 1, 40) &&
         isValidString(data.author, 1, 60) &&
         isValidString(data.authorNickname, 1, 40) &&
         isValidString(data.text, 1, 2000) &&
         isValidString(data.template, 1, 40) &&
-        data.createdAt is timestamp;
+        data.createdAt is timestamp &&
+        isOptionalTimestamp(data, 'updatedAt');
     }
 
     function isValidMood(data, moodId) {
@@ -305,7 +316,7 @@ service cloud.firestore {
       );
       allow create: if isRoommate() &&
         isValidMemory(request.resource.data) &&
-        isDocAuthor(request.resource.data) &&
+        (isDocAuthor(request.resource.data) || isAdmin()) &&
         request.resource.data.visible == true &&
         isRecent(request.resource.data.createdAt);
       allow update: if isRoommate() &&
@@ -318,16 +329,17 @@ service cloud.firestore {
     }
 
     // Profile Notes (Peer Notes): provisioned roommates can read and post notes.
-    // Notes are immutable once posted; author, profile owner, or admin can delete.
+    // Authors can edit typos in their own note text, but only the book owner or admin can delete.
     match /profileNotes/{noteId} {
       allow read: if isRoommate();
       allow create: if isRoommate() &&
         isValidProfileNote(request.resource.data) &&
         isDocAuthor(request.resource.data) &&
         isRecent(request.resource.data.createdAt);
-      allow update: if false;
-      allow delete: if isDocAuthor(resource.data) ||
-        (isOwner(resource.data.roommateId) && isRoommate()) ||
+      allow update: if (isDocAuthor(resource.data) || isAdmin()) &&
+        isValidProfileNote(request.resource.data) &&
+        areImmutableFieldsUnchanged(['roommateId', 'author', 'authorNickname', 'template', 'createdAt']);
+      allow delete: if (isOwner(resource.data.roommateId) && isRoommate()) ||
         isAdmin();
     }
 

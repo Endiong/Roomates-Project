@@ -26,6 +26,13 @@ export async function getProfileOverrides(roommateId) {
   return snap.exists() ? snap.data() : {};
 }
 
+export async function getAllProfiles() {
+  const snap = await getDocs(collection(db, 'profiles'));
+  const map = {};
+  snap.docs.forEach(d => { map[d.id] = d.data(); });
+  return map;
+}
+
 export async function updateProfile(roommateId, data) {
   const ref = doc(db, 'profiles', roommateId);
   await updateDoc(ref, { ...data, updatedAt: serverTimestamp() });
@@ -55,6 +62,13 @@ export async function addMemory(memoryData) {
   return addDoc(collection(db, 'memories'), {
     ...memoryData,
     createdAt: serverTimestamp(),
+  });
+}
+
+export async function updateMemory(memoryId, data) {
+  return updateDoc(doc(db, 'memories', memoryId), {
+    ...data,
+    updatedAt: serverTimestamp(),
   });
 }
 
@@ -100,6 +114,13 @@ export async function getAllUsers() {
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
 
+export async function updateUserDoc(userId, data) {
+  return updateDoc(doc(db, 'users', userId), {
+    ...data,
+    updatedAt: serverTimestamp(),
+  });
+}
+
 // ─── PROFILE NOTES (Peer Notes) ────────────────────────────────────
 
 export async function addProfileNote(roommateId, { author, authorNickname, text, template }) {
@@ -129,6 +150,13 @@ export async function getAllProfileNotes() {
   const q = query(collection(db, 'profileNotes'), orderBy('createdAt', 'desc'));
   const snap = await getDocs(q);
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+
+export async function updateProfileNote(noteId, text) {
+  return updateDoc(doc(db, 'profileNotes', noteId), {
+    text,
+    updatedAt: serverTimestamp(),
+  });
 }
 
 export async function deleteProfileNote(noteId) {

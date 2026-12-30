@@ -52,8 +52,6 @@ const users = [
   { roommateId: 'endiong', nickname: 'endiong', displayNickname: 'Endiong', role: 'user' },
   { roommateId: 'nova',    nickname: 'nova',    displayNickname: 'Nova',    role: 'user' },
   { roommateId: 'esther',  nickname: 'esther',  displayNickname: 'Esther',  role: 'user' },
-  { roommateId: 'ediomo',  nickname: 'ediomo',  displayNickname: 'Ediomo',  role: 'user' },
-  { roommateId: 'joy',     nickname: 'joy',     displayNickname: 'Joy',     role: 'user' },
   { roommateId: 'admin',   nickname: 'admin',   displayNickname: 'Admin',   role: 'admin' },
 ];
 

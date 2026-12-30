@@ -37,7 +37,7 @@ const Reveal = ({ children, delay = 0, direction = 'up', className, style }) => 
 // ── Marquee ticker ─────────────────────────────────────────────────
 const TICKER_ITEMS = [
   'Clockk It! ✦',
-  'Six Girlies ✦',
+  'Four Girlies ✦',
   'One Room ✦',
   'Endless Memories ✦',
   'Room 3 Energy ✦',
@@ -254,7 +254,7 @@ export default function Landing() {
               transform: 'rotate(-0.75deg)',
             }}
           >
-            Six people. One chaotic, beautiful room.
+            Four people. One chaotic, beautiful room.
           </motion.p>
 
           <motion.p
@@ -359,7 +359,7 @@ export default function Landing() {
               Clockk It!
             </h2>
             <p style={{ fontFamily: 'var(--font-handwritten)', fontSize: '1.15rem', color: 'var(--on-surface-variant)', marginTop: '0.5rem', transform: 'rotate(-0.5deg)' }}>
-              A living, breathing scrapbook of six very different people.
+              A living, breathing scrapbook of four very different people.
             </p>
           </div>
         </Reveal>
@@ -409,7 +409,7 @@ export default function Landing() {
               <div style={{ position: 'relative' }}>
                 <span className="material-symbols-outlined" style={{ fontSize: '2rem', color: 'var(--primary)', fontVariationSettings: "'FILL' 1", marginBottom: '0.5rem', display: 'block' }}>home_heart</span>
                 <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 900, fontSize: '1.3rem', color: 'var(--primary)', marginBottom: '0.35rem' }}>
-                  One Room. Six Lives.
+                  One Room. Four Lives.
                 </h3>
                 <p style={{ fontFamily: 'var(--font-body)', fontSize: '0.85rem', color: 'var(--on-surface-variant)', lineHeight: 1.6 }}>
                   Shared space, shared stories, shared chaos. Welcome to the place we call home.
@@ -477,7 +477,7 @@ export default function Landing() {
                 </h2>
               </div>
               <Link to="/roommates" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.85rem', color: 'var(--primary)', textDecoration: 'none', padding: '0.45rem 1rem', borderRadius: 'var(--radius-full)', border: '1.5px solid rgba(129,90,91,0.25)' }}>
-                All 6 Profiles <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>arrow_forward</span>
+                All 4 Profiles <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>arrow_forward</span>
               </Link>
             </div>
           </Reveal>

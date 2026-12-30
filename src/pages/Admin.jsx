@@ -1,44 +1,112 @@
 // Admin Dashboard — Clockk It!
-// Only accessible when logged in with role = 'admin'
+// Full administrative control over memories, profiles, peer notes, users, and site banner.
+// Only accessible when logged in with role = 'admin'.
 
 import { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
+import { roommates, roommateThemes } from '../data/roommates';
+import { uploadPhoto, optimizeCloudinaryUrl } from '../firebase/storage';
+import { extractPhotoDate, toYmd } from '../utils/colorAndDate';
 import {
   getAllMemoriesAdmin,
   getAllUsers,
   getAllProfileNotes,
+  getAllProfiles,
+  addMemory,
+  updateMemory,
   setMemoryVisible,
   deleteMemory,
+  updateProfileNote,
   deleteProfileNote,
+  setProfile,
+  updateUserDoc,
   setBanner,
   getBanner,
 } from '../firebase/db';
 
 const fadeUp = {
-  hidden: { opacity: 0, y: 20 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.4 } },
+  hidden: { opacity: 0, y: 18 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.35 } },
 };
 
-const TABS = ['Overview', 'Memories', 'Profile Notes', 'Users', 'Banner'];
+const TABS = ['Overview', 'Memories', 'Profiles', 'Profile Notes', 'Users', 'Banner'];
+const BG_PATTERN_OPTIONS = ['dots', 'stars', 'hearts', 'sparkles', 'cross', 'dash', 'diamond', 'moon'];
+
+const inputCss = {
+  width: '100%',
+  boxSizing: 'border-box',
+  padding: '0.6rem 0.75rem',
+  borderRadius: '0.5rem',
+  border: '1.5px solid rgba(189,187,146,0.45)',
+  background: 'var(--background)',
+  color: 'var(--on-surface)',
+  fontFamily: 'var(--font-body)',
+  fontSize: '0.9rem',
+  outline: 'none',
+};
+
+const labelCss = {
+  display: 'block',
+  fontFamily: 'var(--font-label)',
+  fontSize: '0.72rem',
+  fontWeight: 700,
+  textTransform: 'uppercase',
+  letterSpacing: '0.07em',
+  color: 'var(--on-surface-variant)',
+  marginBottom: '0.3rem',
+};
 
 export default function Admin() {
   const { currentUser, isAdmin } = useAuth();
   const navigate = useNavigate();
+  const accent = '#815a5b';
 
   const [activeTab, setActiveTab] = useState('Overview');
   const [memories, setMemories] = useState([]);
   const [users, setUsers] = useState([]);
   const [profileNotes, setProfileNotes] = useState([]);
-  const [memFilter, setMemFilter] = useState('all');
+  const [profiles, setProfiles] = useState({});
   const [bannerText, setBannerText] = useState('');
   const [bannerInput, setBannerInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
 
-  // PIN reset info state
+  // Filters
+  const [memFilter, setMemFilter] = useState('all');
+  const [visFilter, setVisFilter] = useState('all');
+  const [noteFilter, setNoteFilter] = useState('all');
+
+  // Memory Edit Modal
+  const [editMem, setEditMem] = useState(null);
+  const [memForm, setMemForm] = useState({ caption: '', text: '', takenAt: '', authorNickname: '', visible: true });
+
+  // Memory Create Modal
+  const [showAddMem, setShowAddMem] = useState(false);
+  const [newMem, setNewMem] = useState({
+    type: 'photo',
+    file: null,
+    preview: '',
+    caption: '',
+    text: '',
+    takenAt: toYmd(new Date()),
+    authorNickname: roommates[0]?.id || 'divine',
+    dateHint: '',
+  });
+
+  // Note Edit Modal
+  const [editNote, setEditNote] = useState(null);
+  const [noteEditText, setNoteEditText] = useState('');
+
+  // Profile Editor
+  const [selectedProfileId, setSelectedProfileId] = useState(roommates[0]?.id || 'divine');
+  const [profileForm, setProfileForm] = useState({});
+
+  // User Edit / PIN Modal
+  const [editUser, setEditUser] = useState(null);
+  const [userForm, setUserForm] = useState({ displayNickname: '', role: 'user' });
   const [pinTarget, setPinTarget] = useState(null);
 
   // Guard — redirect if not admin
@@ -47,23 +115,25 @@ export default function Admin() {
     if (!isAdmin()) { navigate('/'); return; }
   }, [currentUser]);
 
-  // Load data
+  // Load all data
   useEffect(() => {
     if (!currentUser || !isAdmin()) return;
     async function load() {
       setLoading(true);
       try {
-        const [mems, usrs, bnr, notes] = await Promise.all([
+        const [mems, usrs, bnr, notes, profs] = await Promise.all([
           getAllMemoriesAdmin(),
           getAllUsers(),
           getBanner(),
           getAllProfileNotes(),
+          getAllProfiles(),
         ]);
         setMemories(mems);
         setUsers(usrs);
         setBannerText(bnr || '');
         setBannerInput(bnr || '');
         setProfileNotes(notes);
+        setProfiles(profs);
       } catch (e) {
         showToast('Failed to load data: ' + e.message, 'error');
       }
@@ -72,32 +142,213 @@ export default function Admin() {
     load();
   }, [currentUser]);
 
+  // Sync profile form when switching roommate
+  useEffect(() => {
+    const base = roommates.find((r) => r.id === selectedProfileId);
+    if (!base) return;
+    const saved = profiles[selectedProfileId] || {};
+    setProfileForm({
+      roomVibe: saved.roomVibe ?? base.roomVibe ?? '',
+      quote: saved.quote ?? base.quote ?? '',
+      mbti: saved.mbti ?? base.mbti ?? '',
+      loveLanguage: saved.loveLanguage ?? base.loveLanguage ?? '',
+      favoriteFood: saved.favoriteFood ?? base.favoriteFood ?? '',
+      fiveYearDream: saved.fiveYearDream ?? base.fiveYearDream ?? '',
+      favSong: saved.favSong ?? base.favSong ?? '',
+      spotifyLink: saved.spotifyLink ?? base.spotifyLink ?? '',
+      themeColor: saved.themeColor || roommateThemes[selectedProfileId]?.accentColor || '#815a5b',
+      bgPattern: saved.bgPattern || 'dots',
+      personalityChips: (saved.personalityChips || base.personalityChips || []).join(', '),
+      redFlags: (saved.redFlags || base.redFlags || []).join('\n'),
+      greenFlags: (saved.greenFlags || base.greenFlags || []).join('\n'),
+      todoList: (saved.todoList || base.todoList || []).join('\n'),
+      finalNote: saved.finalNote ?? base.finalNote ?? '',
+    });
+  }, [selectedProfileId, profiles]);
+
   function showToast(msg, type = 'success') {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3500);
   }
 
+  // ── Memory actions
+  function openEditMemory(mem) {
+    setEditMem(mem);
+    setMemForm({
+      caption: mem.caption || '',
+      text: mem.text || '',
+      takenAt: mem.takenAt || '',
+      authorNickname: (mem.authorNickname || '').toLowerCase(),
+      visible: mem.visible !== false,
+    });
+  }
+
+  async function saveMemoryEdit() {
+    if (!editMem) return;
+    setSaving(true);
+    try {
+      const updates = {
+        caption: memForm.caption.trim(),
+        takenAt: memForm.takenAt,
+        visible: memForm.visible,
+      };
+      if (editMem.type === 'text') {
+        if (!memForm.text.trim()) {
+          showToast('Text note cannot be empty.', 'error');
+          setSaving(false);
+          return;
+        }
+        updates.text = memForm.text.trim();
+      }
+      await updateMemory(editMem.id, updates);
+      setMemories((prev) => prev.map((m) => (m.id === editMem.id ? { ...m, ...updates } : m)));
+      setEditMem(null);
+      showToast('Memory updated');
+    } catch (e) {
+      showToast('Failed to update memory: ' + e.message, 'error');
+    }
+    setSaving(false);
+  }
+
+  async function handleAddMemoryAdmin() {
+    if (newMem.type === 'photo' && !newMem.file) {
+      showToast('Choose a photo first.', 'error');
+      return;
+    }
+    if (newMem.type === 'text' && !newMem.text.trim()) {
+      showToast('Write a note first.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      const target = roommates.find((r) => r.id === newMem.authorNickname);
+      const basePayload = {
+        type: newMem.type,
+        caption: newMem.caption.trim(),
+        author: target?.name || newMem.authorNickname,
+        authorNickname: newMem.authorNickname,
+        visible: true,
+        takenAt: newMem.takenAt || toYmd(new Date()),
+        rotation: Math.floor(Math.random() * 5) - 2,
+      };
+      if (newMem.type === 'photo') {
+        const photoUrl = await uploadPhoto(newMem.file);
+        await addMemory({ ...basePayload, photoUrl, frame: 'polaroid' });
+      } else {
+        await addMemory({ ...basePayload, text: newMem.text.trim(), template: 'sticky' });
+      }
+      const fresh = await getAllMemoriesAdmin();
+      setMemories(fresh);
+      setShowAddMem(false);
+      setNewMem({
+        type: 'photo', file: null, preview: '', caption: '', text: '',
+        takenAt: toYmd(new Date()), authorNickname: roommates[0]?.id || 'divine', dateHint: '',
+      });
+      showToast('Memory added');
+    } catch (e) {
+      showToast('Failed to add memory: ' + e.message, 'error');
+    }
+    setSaving(false);
+  }
+
   async function toggleVisible(mem) {
-    const newVal = mem.visible === false ? true : false;
-    await setMemoryVisible(mem.id, newVal);
-    setMemories(prev => prev.map(m => m.id === mem.id ? { ...m, visible: newVal } : m));
-    showToast(newVal ? 'Memory is now visible ✓' : 'Memory hidden from wall');
+    const newVal = mem.visible === false;
+    try {
+      await setMemoryVisible(mem.id, newVal);
+      setMemories((prev) => prev.map((m) => (m.id === mem.id ? { ...m, visible: newVal } : m)));
+      showToast(newVal ? 'Memory is now visible' : 'Memory hidden from wall');
+    } catch (e) {
+      showToast('Failed: ' + e.message, 'error');
+    }
   }
 
   async function handleDelete(mem) {
     if (!confirm(`Delete "${mem.caption || 'this memory'}" permanently?`)) return;
     await deleteMemory(mem.id);
-    setMemories(prev => prev.filter(m => m.id !== mem.id));
+    setMemories((prev) => prev.filter((m) => m.id !== mem.id));
     showToast('Memory deleted permanently.', 'error');
   }
 
+  // ── Profile Note actions
+  async function saveNoteEdit() {
+    if (!editNote || !noteEditText.trim()) return;
+    setSaving(true);
+    try {
+      const cleaned = noteEditText.trim();
+      await updateProfileNote(editNote.id, cleaned);
+      setProfileNotes((prev) => prev.map((n) => (n.id === editNote.id ? { ...n, text: cleaned } : n)));
+      setEditNote(null);
+      showToast('Note updated');
+    } catch (e) {
+      showToast('Failed to update note: ' + e.message, 'error');
+    }
+    setSaving(false);
+  }
+
+  async function handleDeleteNote(noteId) {
+    if (!confirm('Delete this note permanently?')) return;
+    await deleteProfileNote(noteId);
+    setProfileNotes((prev) => prev.filter((n) => n.id !== noteId));
+    showToast('Note deleted.', 'error');
+  }
+
+  // ── Profile Editor actions
+  async function saveProfileEdits() {
+    setSaving(true);
+    try {
+      const payload = {
+        roomVibe: profileForm.roomVibe || '',
+        quote: profileForm.quote || '',
+        mbti: profileForm.mbti || '',
+        loveLanguage: profileForm.loveLanguage || '',
+        favoriteFood: profileForm.favoriteFood || '',
+        fiveYearDream: profileForm.fiveYearDream || '',
+        favSong: profileForm.favSong || '',
+        spotifyLink: (profileForm.spotifyLink || '').trim(),
+        themeColor: profileForm.themeColor || '#815a5b',
+        bgPattern: profileForm.bgPattern || 'dots',
+        personalityChips: (profileForm.personalityChips || '').split(',').map((s) => s.trim()).filter(Boolean),
+        redFlags: (profileForm.redFlags || '').split('\n').map((s) => s.trim()).filter(Boolean),
+        greenFlags: (profileForm.greenFlags || '').split('\n').map((s) => s.trim()).filter(Boolean),
+        todoList: (profileForm.todoList || '').split('\n').map((s) => s.trim()).filter(Boolean),
+        finalNote: profileForm.finalNote || '',
+      };
+      await setProfile(selectedProfileId, payload);
+      setProfiles((prev) => ({ ...prev, [selectedProfileId]: { ...(prev[selectedProfileId] || {}), ...payload } }));
+      showToast(`Saved ${selectedProfileId}'s profile`);
+    } catch (e) {
+      showToast('Failed to save profile: ' + e.message, 'error');
+    }
+    setSaving(false);
+  }
+
+  // ── User actions
+  async function saveUserEdit() {
+    if (!editUser || !userForm.displayNickname.trim()) return;
+    if (editUser.id === currentUser?.uid && userForm.role !== 'admin') {
+      showToast('You cannot remove your own admin role.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      const updates = { displayNickname: userForm.displayNickname.trim(), role: userForm.role };
+      await updateUserDoc(editUser.id, updates);
+      setUsers((prev) => prev.map((u) => (u.id === editUser.id ? { ...u, ...updates } : u)));
+      setEditUser(null);
+      showToast('Account updated');
+    } catch (e) {
+      showToast('Failed to update user: ' + e.message, 'error');
+    }
+    setSaving(false);
+  }
+
+  // ── Banner actions
   async function saveBanner() {
     setSaving(true);
     await setBanner(bannerInput);
     setBannerText(bannerInput);
     setSaving(false);
-    showToast('Banner saved! It\'s now live on the site ✓');
-    setTimeout(() => window.location.reload(), 1000);
+    showToast('Banner saved');
   }
 
   async function clearBanner() {
@@ -107,81 +358,68 @@ export default function Admin() {
     setBannerInput('');
     setSaving(false);
     showToast('Banner cleared.');
-    setTimeout(() => window.location.reload(), 1000);
   }
 
-  // PINs are managed by Firebase Authentication (Admin SDK).
-  // Updating another user's PIN from the browser is disabled for security.
-
-  // ─── Derived Stats
-  const visibleMems = memories.filter(m => m.visible !== false).length;
-  const hiddenMems = memories.filter(m => m.visible === false).length;
-  const totalUsers = users.filter(u => u.role !== 'admin').length;
-
-  // Author options for memory filter
-  const allAuthors = [...new Set(memories.map(m => m.author).filter(Boolean))];
-  const filteredMemories = memFilter === 'all' ? memories : memories.filter(m => m.author === memFilter);
-
-  async function handleDeleteNote(noteId) {
-    if (!confirm('Delete this note permanently?')) return;
-    await deleteProfileNote(noteId);
-    setProfileNotes(prev => prev.filter(n => n.id !== noteId));
-    showToast('Note deleted.', 'error');
-  }
-
-  const accent = '#815a5b';
+  // ── Derived Stats & Filters
+  const visibleMems = memories.filter((m) => m.visible !== false).length;
+  const hiddenMems = memories.filter((m) => m.visible === false).length;
+  const totalUsers = users.filter((u) => u.role !== 'admin').length;
+  const allAuthors = [...new Set(memories.map((m) => m.authorNickname).filter(Boolean))];
+  const filteredMemories = memories.filter((m) => {
+    if (memFilter !== 'all' && m.authorNickname !== memFilter) return false;
+    if (visFilter === 'visible' && m.visible === false) return false;
+    if (visFilter === 'hidden' && m.visible !== false) return false;
+    return true;
+  });
+  const filteredNotes = noteFilter === 'all' ? profileNotes : profileNotes.filter((n) => n.roommateId === noteFilter);
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--background)', padding: '2rem 1rem 4rem' }}>
       <div style={{ maxWidth: '72rem', margin: '0 auto' }}>
 
         {/* Header */}
-        <motion.div initial="hidden" animate="show" variants={fadeUp} style={{ marginBottom: '2rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.4rem' }}>
-            <div style={{ width: '2.5rem', height: '2.5rem', borderRadius: '0.5rem', background: '#815a5b', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <span className="material-symbols-outlined" style={{ color: 'white', fontSize: '1.25rem', fontVariationSettings: "'FILL' 1" }}>admin_panel_settings</span>
+        <motion.div initial="hidden" animate="show" variants={fadeUp} style={{ marginBottom: '1.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.35rem' }}>
+            <div style={{ width: '2.6rem', height: '2.6rem', borderRadius: '0.6rem', background: accent, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <span className="material-symbols-outlined" style={{ color: 'white', fontSize: '1.35rem', fontVariationSettings: "'FILL' 1" }}>admin_panel_settings</span>
             </div>
             <div>
-              <h1 style={{ fontFamily: 'var(--font-headline)', fontWeight: 900, fontSize: '1.75rem', letterSpacing: '-0.04em', color: 'var(--on-surface)', lineHeight: 1 }}>
-                Admin
+              <h1 style={{ fontFamily: 'var(--font-headline)', fontWeight: 900, fontSize: '1.8rem', letterSpacing: '-0.04em', color: 'var(--on-surface)', lineHeight: 1 }}>
+                Admin Control Panel
               </h1>
-              <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.7rem', color: 'var(--outline)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
-                Clockk It! Control Panel
+              <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', color: 'var(--on-surface-variant)', marginTop: '0.2rem' }}>
+                Logged in as <strong>{currentUser?.displayNickname}</strong> · Full edit access
               </p>
             </div>
           </div>
-          <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.8rem', color: 'var(--on-surface-variant)' }}>
-            Logged in as <strong>{currentUser?.displayNickname}</strong> · Admin
-          </p>
         </motion.div>
 
         {/* Tabs */}
-        <motion.div initial="hidden" animate="show" variants={fadeUp} style={{ display: 'flex', gap: '0.35rem', marginBottom: '2rem', overflowX: 'auto', paddingBottom: '0.25rem' }}>
-          {TABS.map(tab => (
+        <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '1.75rem', overflowX: 'auto', paddingBottom: '0.25rem' }}>
+          {TABS.map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
               style={{
-                padding: '0.5rem 1.1rem',
+                padding: '0.52rem 1.05rem',
                 borderRadius: 'var(--radius-full)',
-                border: activeTab === tab ? 'none' : '1.5px solid rgba(189,187,146,0.3)',
+                border: activeTab === tab ? 'none' : '1.5px solid rgba(189,187,146,0.35)',
                 background: activeTab === tab ? accent : 'transparent',
                 color: activeTab === tab ? 'white' : 'var(--on-surface-variant)',
                 fontFamily: 'var(--font-headline)',
                 fontWeight: 700,
-                fontSize: '0.8rem',
+                fontSize: '0.84rem',
                 cursor: 'pointer',
-                transition: 'all 0.2s',
                 whiteSpace: 'nowrap',
               }}
             >
               {tab}
             </button>
           ))}
-        </motion.div>
+        </div>
 
         {loading ? (
-          <div style={{ textAlign: 'center', padding: '4rem', color: 'var(--outline)', fontFamily: 'var(--font-handwritten)', fontSize: '1.25rem' }}>
+          <div style={{ textAlign: 'center', padding: '4rem', color: 'var(--outline)', fontFamily: 'var(--font-handwritten)', fontSize: '1.5rem' }}>
             Loading...
           </div>
         ) : (
@@ -189,69 +427,43 @@ export default function Admin() {
             {/* ── OVERVIEW TAB ── */}
             {activeTab === 'Overview' && (
               <motion.div initial="hidden" animate="show" variants={fadeUp}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem', marginBottom: '2rem' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '1rem', marginBottom: '1.75rem' }}>
                   {[
                     { icon: 'photo_library', label: 'Total Memories', value: memories.length, color: '#815a5b' },
                     { icon: 'visibility', label: 'Visible', value: visibleMems, color: '#3c6d5e' },
                     { icon: 'visibility_off', label: 'Hidden', value: hiddenMems, color: '#be7d2d' },
-                    { icon: 'group', label: 'Roommates', value: totalUsers, color: '#785a7e' },
-                  ].map(stat => (
-                    <div key={stat.label} style={{ background: 'var(--surface-container)', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid rgba(189,187,146,0.2)' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                    { icon: 'sticky_note_2', label: 'Book Notes', value: profileNotes.length, color: '#6a4a7a' },
+                    { icon: 'group', label: 'Roommates', value: totalUsers, color: '#2a6d7a' },
+                  ].map((stat) => (
+                    <div key={stat.label} style={{ background: 'var(--surface-container)', padding: '1.25rem', borderRadius: '0.75rem', border: '1px solid rgba(189,187,146,0.22)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.45rem' }}>
                         <span className="material-symbols-outlined" style={{ fontSize: '1.1rem', color: stat.color, fontVariationSettings: "'FILL' 1" }}>{stat.icon}</span>
-                        <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--outline)' }}>{stat.label}</span>
+                        <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--on-surface-variant)' }}>{stat.label}</span>
                       </div>
-                      <div style={{ fontFamily: 'var(--font-headline)', fontWeight: 900, fontSize: '2.5rem', color: stat.color, lineHeight: 1 }}>{stat.value}</div>
+                      <div style={{ fontFamily: 'var(--font-headline)', fontWeight: 900, fontSize: '2.35rem', color: stat.color, lineHeight: 1 }}>{stat.value}</div>
                     </div>
                   ))}
                 </div>
 
-                {/* Quick Actions */}
-                <div style={{ background: 'var(--surface-container)', padding: '1.5rem', borderRadius: '0.75rem', border: '1px solid rgba(189,187,146,0.2)' }}>
-                  <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1rem', color: 'var(--on-surface)', marginBottom: '1rem' }}>Quick Actions</h2>
+                <div style={{ background: 'var(--surface-container)', padding: '1.5rem', borderRadius: '0.75rem', border: '1px solid rgba(189,187,146,0.22)' }}>
+                  <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.05rem', color: 'var(--on-surface)', marginBottom: '1rem' }}>Quick Actions</h2>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
                     {[
-                      { label: 'Manage Memories', tab: 'Memories', icon: 'photo_library' },
+                      { label: 'Edit Memories', tab: 'Memories', icon: 'photo_library' },
+                      { label: 'Edit Profiles', tab: 'Profiles', icon: 'person' },
+                      { label: 'Edit Notes', tab: 'Profile Notes', icon: 'sticky_note_2' },
                       { label: 'Manage Users', tab: 'Users', icon: 'group' },
                       { label: 'Edit Banner', tab: 'Banner', icon: 'campaign' },
-                    ].map(action => (
-                      <button key={action.label} onClick={() => setActiveTab(action.tab)} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.6rem 1.1rem', background: 'var(--background)', border: '1.5px solid rgba(189,187,146,0.35)', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 600, fontSize: '0.8rem', color: 'var(--on-surface)', cursor: 'pointer', transition: 'all 0.2s' }}>
-                        <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>{action.icon}</span>
-                        {action.label}
+                    ].map((a) => (
+                      <button key={a.label} onClick={() => setActiveTab(a.tab)} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.6rem 1.1rem', background: 'var(--background)', border: '1.5px solid rgba(189,187,146,0.4)', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.84rem', color: 'var(--on-surface)', cursor: 'pointer' }}>
+                        <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>{a.icon}</span>
+                        {a.label}
                       </button>
                     ))}
-                    <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.6rem 1.1rem', background: 'var(--background)', border: '1.5px solid rgba(189,187,146,0.35)', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 600, fontSize: '0.8rem', color: 'var(--on-surface)', textDecoration: 'none' }}>
-                      <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>home</span>
-                      Back to Site
+                    <Link to="/memories" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.6rem 1.1rem', background: accent, color: 'white', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.84rem', textDecoration: 'none' }}>
+                      <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>menu_book</span>
+                      Open Books
                     </Link>
-                  </div>
-                </div>
-
-                {/* What Needs Filling */}
-                <div style={{ marginTop: '1.5rem', background: 'rgba(226,209,188,0.15)', padding: '1.5rem', borderRadius: '0.75rem', border: '1.5px dashed rgba(129,90,91,0.3)' }}>
-                  <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1rem', color: accent, marginBottom: '1rem' }}>📋 What Still Needs Filling</h2>
-                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.8rem', color: 'var(--on-surface-variant)', marginBottom: '0.75rem' }}>Once the Google Form responses come in, update these in <code>roommates.js</code>:</p>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.6rem' }}>
-                    {[
-                      { field: 'birthday', desc: 'DD/MM for each girlie' },
-                      { field: 'mbti', desc: 'Personality type from form' },
-                      { field: 'loveLanguage', desc: '5 options from form' },
-                      { field: 'favoriteFood', desc: 'Their real fav food' },
-                      { field: 'fiveYearDream', desc: 'Where they see themselves' },
-                      { field: 'myFirstImpressionOf', desc: 'First impression of one person' },
-                      { field: 'loveLetter', desc: 'Letter to the whole room' },
-                      { field: 'favoriteTimeOfDay', desc: 'Morning/Evening/Night etc' },
-                      { field: 'oneLoveAboutRoom', desc: 'One thing loved about hostel' },
-                      { field: 'avatar (photos)', desc: 'Real photos via profile page' },
-                    ].map(item => (
-                      <div key={item.field} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', padding: '0.6rem 0.75rem', background: 'rgba(255,255,255,0.5)', borderRadius: '0.5rem' }}>
-                        <span className="material-symbols-outlined" style={{ fontSize: '0.875rem', color: '#be7d2d', marginTop: '0.1rem', flexShrink: 0 }}>pending</span>
-                        <div>
-                          <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.75rem', color: 'var(--on-surface)' }}>{item.field}</p>
-                          <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', color: 'var(--outline)' }}>{item.desc}</p>
-                        </div>
-                      </div>
-                    ))}
                   </div>
                 </div>
               </motion.div>
@@ -260,73 +472,67 @@ export default function Admin() {
             {/* ── MEMORIES TAB ── */}
             {activeTab === 'Memories' && (
               <motion.div initial="hidden" animate="show" variants={fadeUp}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: 'var(--on-surface)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.65rem' }}>
+                  <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', color: 'var(--on-surface)' }}>
                     All Memories ({filteredMemories.length}/{memories.length})
                   </h2>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.7rem', color: 'var(--outline)' }}>
-                      {visibleMems} visible · {hiddenMems} hidden
-                    </span>
-                    {/* Author filter */}
-                    <select
-                      value={memFilter}
-                      onChange={e => setMemFilter(e.target.value)}
-                      style={{ padding: '0.3rem 0.6rem', borderRadius: 'var(--radius-full)', border: '1.5px solid rgba(189,187,146,0.4)', background: 'var(--background)', fontFamily: 'var(--font-label)', fontSize: '0.75rem', color: 'var(--on-surface)', cursor: 'pointer', outline: 'none' }}
-                    >
+                    <select value={memFilter} onChange={(e) => setMemFilter(e.target.value)} style={{ ...inputCss, width: 'auto', padding: '0.35rem 0.7rem', borderRadius: '999px', fontSize: '0.8rem' }}>
                       <option value="all">All authors</option>
-                      {allAuthors.map(a => <option key={a} value={a}>{a}</option>)}
+                      {allAuthors.map((a) => <option key={a} value={a}>{a}</option>)}
                     </select>
+                    <select value={visFilter} onChange={(e) => setVisFilter(e.target.value)} style={{ ...inputCss, width: 'auto', padding: '0.35rem 0.7rem', borderRadius: '999px', fontSize: '0.8rem' }}>
+                      <option value="all">All statuses</option>
+                      <option value="visible">Visible only</option>
+                      <option value="hidden">Hidden only</option>
+                    </select>
+                    <button
+                      onClick={() => setShowAddMem(true)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 1rem', borderRadius: '999px', border: 'none', background: accent, color: 'white', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+                    >
+                      <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>add_a_photo</span>
+                      Add Memory
+                    </button>
                   </div>
                 </div>
 
                 {filteredMemories.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '4rem', color: 'var(--outline)', fontFamily: "'Nanum Pen Script', cursive", fontSize: '1.25rem' }}>
-                    No memories yet. Be the first to add one! 📸
+                  <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--outline)', fontFamily: "'Nanum Pen Script', cursive", fontSize: '1.45rem' }}>
+                    No matching memories.
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                    {filteredMemories.map(mem => (
-                      <div key={mem.id} style={{ background: 'var(--surface-container)', padding: '1rem', borderRadius: '0.75rem', border: '1px solid rgba(189,187,146,0.2)', display: 'flex', gap: '1rem', alignItems: 'center', opacity: mem.visible === false ? 0.55 : 1 }}>
-                        {/* Thumbnail */}
-                        <div style={{ width: '3.5rem', height: '3.5rem', borderRadius: '0.5rem', overflow: 'hidden', flexShrink: 0, background: '#f0ede0' }}>
+                    {filteredMemories.map((mem) => (
+                      <div key={mem.id} style={{ background: 'var(--surface-container)', padding: '0.9rem 1rem', borderRadius: '0.75rem', border: '1px solid rgba(189,187,146,0.22)', display: 'flex', gap: '0.9rem', alignItems: 'center', opacity: mem.visible === false ? 0.6 : 1 }}>
+                        <div style={{ width: '3.6rem', height: '3.6rem', borderRadius: '0.45rem', overflow: 'hidden', flexShrink: 0, background: '#f0ede0' }}>
                           {mem.photoUrl ? (
-                            <img src={mem.photoUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                            <img src={optimizeCloudinaryUrl(mem.photoUrl, 200)} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                           ) : (
                             <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                               <span className="material-symbols-outlined" style={{ fontSize: '1.5rem', color: 'var(--outline)' }}>note</span>
                             </div>
                           )}
                         </div>
-
-                        {/* Info */}
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.875rem', color: 'var(--on-surface)', marginBottom: '0.15rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {mem.caption || mem.text?.substring(0, 60) || 'No caption'}
+                          <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.92rem', color: 'var(--on-surface)', marginBottom: '0.15rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {mem.caption || mem.text?.substring(0, 60) || '(no caption)'}
                           </p>
-                          <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', color: 'var(--outline)' }}>
-                            by {mem.author || 'unknown'} · {mem.type || 'photo'}
-                            {mem.visible === false && <span style={{ marginLeft: '0.5rem', color: '#be7d2d', fontWeight: 700 }}>HIDDEN</span>}
+                          <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', color: 'var(--on-surface-variant)' }}>
+                            {mem.author || mem.authorNickname} · {mem.type} · {mem.takenAt || 'no date'}
+                            {mem.visible === false && <span style={{ marginLeft: '0.5rem', color: '#be7d2d', fontWeight: 800 }}>HIDDEN</span>}
                           </p>
                         </div>
-
-                        {/* Actions */}
-                        <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0 }}>
-                          <button
-                            onClick={() => toggleVisible(mem)}
-                            title={mem.visible === false ? 'Make visible' : 'Hide from wall'}
-                            style={{ width: '2rem', height: '2rem', borderRadius: '0.4rem', border: '1.5px solid rgba(189,187,146,0.35)', background: 'var(--background)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <span className="material-symbols-outlined" style={{ fontSize: '0.875rem', color: mem.visible === false ? '#3c6d5e' : '#be7d2d' }}>
+                        <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+                          <button onClick={() => openEditMemory(mem)} title="Edit memory" style={{ width: '2.1rem', height: '2.1rem', borderRadius: '0.45rem', border: '1.5px solid rgba(189,187,146,0.4)', background: 'var(--background)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: accent }}>edit</span>
+                          </button>
+                          <button onClick={() => toggleVisible(mem)} title={mem.visible === false ? 'Show' : 'Hide'} style={{ width: '2.1rem', height: '2.1rem', borderRadius: '0.45rem', border: '1.5px solid rgba(189,187,146,0.4)', background: 'var(--background)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: mem.visible === false ? '#3c6d5e' : '#be7d2d' }}>
                               {mem.visible === false ? 'visibility' : 'visibility_off'}
                             </span>
                           </button>
-                          <button
-                            onClick={() => handleDelete(mem)}
-                            title="Delete permanently"
-                            style={{ width: '2rem', height: '2rem', borderRadius: '0.4rem', border: '1.5px solid rgba(190,45,6,0.25)', background: 'rgba(190,45,6,0.06)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                          >
-                            <span className="material-symbols-outlined" style={{ fontSize: '0.875rem', color: '#be2d06' }}>delete</span>
+                          <button onClick={() => handleDelete(mem)} title="Delete" style={{ width: '2.1rem', height: '2.1rem', borderRadius: '0.45rem', border: '1.5px solid rgba(190,45,6,0.28)', background: 'rgba(190,45,6,0.06)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: '#be2d06' }}>delete</span>
                           </button>
                         </div>
                       </div>
@@ -336,52 +542,167 @@ export default function Admin() {
               </motion.div>
             )}
 
+            {/* ── PROFILES TAB (FULL EDIT CONTROL) ── */}
+            {activeTab === 'Profiles' && (
+              <motion.div initial="hidden" animate="show" variants={fadeUp}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    {roommates.map((r) => {
+                      const active = selectedProfileId === r.id;
+                      return (
+                        <button
+                          key={r.id}
+                          onClick={() => setSelectedProfileId(r.id)}
+                          style={{
+                            padding: '0.48rem 1rem',
+                            borderRadius: '999px',
+                            border: active ? 'none' : '1.5px solid rgba(189,187,146,0.45)',
+                            background: active ? (profiles[r.id]?.themeColor || roommateThemes[r.id]?.accentColor || accent) : 'var(--surface-container)',
+                            color: active ? 'white' : 'var(--on-surface)',
+                            fontFamily: 'var(--font-headline)',
+                            fontWeight: 700,
+                            fontSize: '0.84rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {r.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <Link to={`/profile/${selectedProfileId}`} style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.84rem', color: accent }}>
+                    View live page →
+                  </Link>
+                </div>
+
+                <div style={{ background: 'var(--surface-container)', padding: '1.5rem', borderRadius: '0.85rem', border: '1px solid rgba(189,187,146,0.25)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+                    <div>
+                      <label style={labelCss}>Room Vibe</label>
+                      <input type="text" value={profileForm.roomVibe || ''} onChange={(e) => setProfileForm({ ...profileForm, roomVibe: e.target.value })} style={inputCss} />
+                    </div>
+                    <div>
+                      <label style={labelCss}>MBTI</label>
+                      <input type="text" value={profileForm.mbti || ''} onChange={(e) => setProfileForm({ ...profileForm, mbti: e.target.value })} style={inputCss} />
+                    </div>
+                    <div>
+                      <label style={labelCss}>Love Language</label>
+                      <input type="text" value={profileForm.loveLanguage || ''} onChange={(e) => setProfileForm({ ...profileForm, loveLanguage: e.target.value })} style={inputCss} />
+                    </div>
+                    <div>
+                      <label style={labelCss}>Favourite Food</label>
+                      <input type="text" value={profileForm.favoriteFood || ''} onChange={(e) => setProfileForm({ ...profileForm, favoriteFood: e.target.value })} style={inputCss} />
+                    </div>
+                    <div>
+                      <label style={labelCss}>Theme / Book Cover Color</label>
+                      <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                        <input type="color" value={profileForm.themeColor || '#815a5b'} onChange={(e) => setProfileForm({ ...profileForm, themeColor: e.target.value })} style={{ width: '3rem', height: '2.4rem', border: 'none', background: 'none', cursor: 'pointer' }} />
+                        <input type="text" value={profileForm.themeColor || ''} onChange={(e) => setProfileForm({ ...profileForm, themeColor: e.target.value })} style={inputCss} />
+                      </div>
+                    </div>
+                    <div>
+                      <label style={labelCss}>Background Pattern</label>
+                      <select value={profileForm.bgPattern || 'dots'} onChange={(e) => setProfileForm({ ...profileForm, bgPattern: e.target.value })} style={inputCss}>
+                        {BG_PATTERN_OPTIONS.map((p) => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={labelCss}>Signature Quote</label>
+                    <input type="text" value={profileForm.quote || ''} onChange={(e) => setProfileForm({ ...profileForm, quote: e.target.value })} style={inputCss} />
+                  </div>
+                  <div>
+                    <label style={labelCss}>5-Year Dream</label>
+                    <input type="text" value={profileForm.fiveYearDream || ''} onChange={(e) => setProfileForm({ ...profileForm, fiveYearDream: e.target.value })} style={inputCss} />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+                    <div>
+                      <label style={labelCss}>Now Playing / Fav Song</label>
+                      <input type="text" value={profileForm.favSong || ''} onChange={(e) => setProfileForm({ ...profileForm, favSong: e.target.value })} style={inputCss} />
+                    </div>
+                    <div>
+                      <label style={labelCss}>Spotify / Apple Music Link</label>
+                      <input type="url" value={profileForm.spotifyLink || ''} onChange={(e) => setProfileForm({ ...profileForm, spotifyLink: e.target.value })} style={inputCss} />
+                    </div>
+                  </div>
+                  <div>
+                    <label style={labelCss}>Personality Stickers (comma-separated)</label>
+                    <input type="text" value={profileForm.personalityChips || ''} onChange={(e) => setProfileForm({ ...profileForm, personalityChips: e.target.value })} style={inputCss} />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+                    <div>
+                      <label style={labelCss}>Red Flags (one per line)</label>
+                      <textarea rows={3} value={profileForm.redFlags || ''} onChange={(e) => setProfileForm({ ...profileForm, redFlags: e.target.value })} style={{ ...inputCss, resize: 'vertical' }} />
+                    </div>
+                    <div>
+                      <label style={labelCss}>Green Flags (one per line)</label>
+                      <textarea rows={3} value={profileForm.greenFlags || ''} onChange={(e) => setProfileForm({ ...profileForm, greenFlags: e.target.value })} style={{ ...inputCss, resize: 'vertical' }} />
+                    </div>
+                  </div>
+                  <div>
+                    <label style={labelCss}>To-Do List (one per line)</label>
+                    <textarea rows={3} value={profileForm.todoList || ''} onChange={(e) => setProfileForm({ ...profileForm, todoList: e.target.value })} style={{ ...inputCss, resize: 'vertical' }} />
+                  </div>
+                  <div>
+                    <label style={labelCss}>Final Note</label>
+                    <textarea rows={3} value={profileForm.finalNote || ''} onChange={(e) => setProfileForm({ ...profileForm, finalNote: e.target.value })} style={{ ...inputCss, resize: 'vertical' }} />
+                  </div>
+
+                  <button
+                    onClick={saveProfileEdits}
+                    disabled={saving}
+                    style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.7rem 1.5rem', borderRadius: '999px', border: 'none', background: accent, color: 'white', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.9rem', cursor: 'pointer' }}
+                  >
+                    <span className="material-symbols-outlined" style={{ fontSize: '1.05rem' }}>save</span>
+                    {saving ? 'Saving...' : `Save ${selectedProfileId}'s Profile`}
+                  </button>
+                </div>
+              </motion.div>
+            )}
+
             {/* ── PROFILE NOTES TAB ── */}
             {activeTab === 'Profile Notes' && (
               <motion.div initial="hidden" animate="show" variants={fadeUp}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: 'var(--on-surface)' }}>
-                    Profile Notes ({profileNotes.length})
+                  <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', color: 'var(--on-surface)' }}>
+                    Book Notes ({filteredNotes.length}/{profileNotes.length})
                   </h2>
-                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.7rem', color: 'var(--outline)' }}>Moderation only — delete rule-violating content</p>
+                  <select value={noteFilter} onChange={(e) => setNoteFilter(e.target.value)} style={{ ...inputCss, width: 'auto', padding: '0.35rem 0.7rem', borderRadius: '999px', fontSize: '0.8rem' }}>
+                    <option value="all">All books</option>
+                    {roommates.map((r) => <option key={r.id} value={r.id}>{r.name}&apos;s book</option>)}
+                  </select>
                 </div>
 
-                {profileNotes.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '4rem', color: 'var(--outline)', fontFamily: "'Nanum Pen Script', cursive", fontSize: '1.25rem' }}>
-                    No peer notes yet! 📝
+                {filteredNotes.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--outline)', fontFamily: "'Nanum Pen Script', cursive", fontSize: '1.45rem' }}>
+                    No notes yet.
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                    {profileNotes.map(note => (
-                      <div key={note.id} style={{ background: 'var(--surface-container)', padding: '0.85rem 1rem', borderRadius: '0.65rem', border: '1px solid rgba(189,187,146,0.2)', display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                    {filteredNotes.map((note) => (
+                      <div key={note.id} style={{ background: 'var(--surface-container)', padding: '0.95rem 1.05rem', borderRadius: '0.7rem', border: '1px solid rgba(189,187,146,0.22)', display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.2rem', flexWrap: 'wrap' }}>
-                            <span style={{ padding: '0.1rem 0.5rem', borderRadius: 'var(--radius-full)', background: 'rgba(189,187,146,0.25)', fontFamily: 'var(--font-label)', fontSize: '0.58rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--on-surface-variant)' }}>
-                              on {note.roommateId}'s page
+                          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
+                            <span style={{ padding: '0.15rem 0.55rem', borderRadius: '999px', background: 'rgba(189,187,146,0.28)', fontFamily: 'var(--font-label)', fontSize: '0.72rem', fontWeight: 700, color: 'var(--on-surface)' }}>
+                              {note.roommateId}&apos;s book
                             </span>
-                            <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.6rem', color: 'var(--outline)' }}>
+                            <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.74rem', color: 'var(--on-surface-variant)' }}>
                               by {note.author}
                             </span>
-                            {note.template && (
-                              <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.58rem', color: 'var(--outline)', opacity: 0.7 }}>· {note.template}</span>
-                            )}
                           </div>
-                          <p style={{ fontFamily: "'Nanum Pen Script', cursive", fontSize: '0.95rem', color: 'var(--on-surface)', lineHeight: 1.5, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
+                          <p style={{ fontFamily: "'Nanum Pen Script', cursive", fontSize: '1.25rem', color: 'var(--on-surface)', lineHeight: 1.4, whiteSpace: 'pre-wrap' }}>
                             {note.text}
                           </p>
-                          {note.createdAt?.toDate && (
-                            <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.6rem', color: 'var(--outline)', marginTop: '0.15rem', opacity: 0.6 }}>
-                              {note.createdAt.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-                            </p>
-                          )}
                         </div>
-                        <button
-                          onClick={() => handleDeleteNote(note.id)}
-                          title="Delete note permanently"
-                          style={{ width: '2rem', height: '2rem', borderRadius: '0.4rem', border: '1.5px solid rgba(190,45,6,0.25)', background: 'rgba(190,45,6,0.06)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
-                        >
-                          <span className="material-symbols-outlined" style={{ fontSize: '0.875rem', color: '#be2d06' }}>delete</span>
-                        </button>
+                        <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
+                          <button onClick={() => { setEditNote(note); setNoteEditText(note.text || ''); }} title="Edit note" style={{ width: '2.1rem', height: '2.1rem', borderRadius: '0.45rem', border: '1.5px solid rgba(189,187,146,0.4)', background: 'var(--background)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: accent }}>edit</span>
+                          </button>
+                          <button onClick={() => handleDeleteNote(note.id)} title="Delete note" style={{ width: '2.1rem', height: '2.1rem', borderRadius: '0.45rem', border: '1.5px solid rgba(190,45,6,0.28)', background: 'rgba(190,45,6,0.06)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: '#be2d06' }}>delete</span>
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -392,103 +713,73 @@ export default function Admin() {
             {/* ── USERS TAB ── */}
             {activeTab === 'Users' && (
               <motion.div initial="hidden" animate="show" variants={fadeUp}>
-                <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: 'var(--on-surface)', marginBottom: '1rem' }}>
+                <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', color: 'var(--on-surface)', marginBottom: '1rem' }}>
                   User Accounts ({users.length})
                 </h2>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                  {users.map(user => (
-                    <div key={user.id} style={{ background: 'var(--surface-container)', padding: '1rem 1.25rem', borderRadius: '0.75rem', border: '1px solid rgba(189,187,146,0.2)', display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                      <div style={{ flex: 1 }}>
+                  {users.map((user) => (
+                    <div key={user.id} style={{ background: 'var(--surface-container)', padding: '1rem 1.25rem', borderRadius: '0.75rem', border: '1px solid rgba(189,187,146,0.22)', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                      <div style={{ flex: 1, minWidth: '180px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.9rem', color: 'var(--on-surface)' }}>
+                          <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.95rem', color: 'var(--on-surface)' }}>
                             {user.displayNickname || user.nickname}
                           </p>
-                          <span style={{ padding: '0.1rem 0.5rem', borderRadius: 'var(--radius-full)', background: user.role === 'admin' ? '#815a5b' : 'rgba(189,187,146,0.3)', color: user.role === 'admin' ? 'white' : 'var(--on-surface-variant)', fontFamily: 'var(--font-label)', fontSize: '0.6rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                          <span style={{ padding: '0.15rem 0.55rem', borderRadius: '999px', background: user.role === 'admin' ? accent : 'rgba(189,187,146,0.32)', color: user.role === 'admin' ? 'white' : 'var(--on-surface)', fontFamily: 'var(--font-label)', fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase' }}>
                             {user.role || 'user'}
                           </span>
                         </div>
-                        <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.65rem', color: 'var(--outline)' }}>
-                          nickname: {user.nickname} · created: {user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'unknown'}
+                        <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', color: 'var(--on-surface-variant)' }}>
+                          login: {user.nickname} · created: {user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'unknown'}
                         </p>
                       </div>
-
-                      {user.role !== 'admin' && (
+                      <div style={{ display: 'flex', gap: '0.45rem' }}>
+                        <button
+                          onClick={() => { setEditUser(user); setUserForm({ displayNickname: user.displayNickname || user.nickname, role: user.role || 'user' }); }}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.45rem 0.85rem', border: '1.5px solid rgba(189,187,146,0.45)', borderRadius: '999px', background: 'var(--background)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.78rem', color: 'var(--on-surface)', cursor: 'pointer' }}
+                        >
+                          <span className="material-symbols-outlined" style={{ fontSize: '0.95rem' }}>edit</span>
+                          Edit
+                        </button>
                         <button
                           onClick={() => setPinTarget(user)}
-                          style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.85rem', border: '1.5px solid rgba(189,187,146,0.35)', borderRadius: 'var(--radius-full)', background: 'var(--background)', fontFamily: 'var(--font-headline)', fontWeight: 600, fontSize: '0.75rem', color: 'var(--on-surface)', cursor: 'pointer' }}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.45rem 0.85rem', border: '1.5px solid rgba(189,187,146,0.45)', borderRadius: '999px', background: 'var(--background)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.78rem', color: 'var(--on-surface)', cursor: 'pointer' }}
                         >
-                          <span className="material-symbols-outlined" style={{ fontSize: '0.875rem' }}>lock_reset</span>
-                          Reset PIN
+                          <span className="material-symbols-outlined" style={{ fontSize: '0.95rem' }}>lock_reset</span>
+                          PIN
                         </button>
-                      )}
+                      </div>
                     </div>
                   ))}
                 </div>
-
-                {/* PIN Reset Modal */}
-                <AnimatePresence>
-                  {pinTarget && (
-                    <motion.div
-                      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}
-                      onClick={e => { if (e.target === e.currentTarget) setPinTarget(null); }}
-                    >
-                      <motion.div
-                        initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
-                        style={{ background: 'var(--surface-container)', padding: '2rem', borderRadius: '1rem', width: '100%', maxWidth: '26rem', boxShadow: '0 24px 64px rgba(0,0,0,0.2)' }}
-                      >
-                        <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: 'var(--on-surface)', marginBottom: '0.5rem' }}>
-                          Reset PIN via Firebase Auth
-                        </h3>
-                        <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.82rem', color: 'var(--on-surface-variant)', lineHeight: 1.5, marginBottom: '1rem' }}>
-                          For security, PINs are stored in <strong>Firebase Authentication</strong> and can't be changed for other users from the browser. To reset <strong>{pinTarget.displayNickname}</strong>'s PIN:
-                        </p>
-                        <ol style={{ fontFamily: 'var(--font-label)', fontSize: '0.8rem', color: 'var(--on-surface)', lineHeight: 1.6, paddingLeft: '1.25rem', marginBottom: '1.25rem' }}>
-                          <li>Update <code>{pinTarget.nickname}</code>'s <code>pin</code> in <code>seed-users.mjs</code>.</li>
-                          <li>Run <code>node seed-users.mjs</code> locally.</li>
-                        </ol>
-                        <button onClick={() => setPinTarget(null)} style={{ width: '100%', padding: '0.65rem', border: 'none', borderRadius: '0.5rem', background: accent, color: 'white', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}>
-                          Got it
-                        </button>
-                      </motion.div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
               </motion.div>
             )}
 
             {/* ── BANNER TAB ── */}
             {activeTab === 'Banner' && (
               <motion.div initial="hidden" animate="show" variants={fadeUp}>
-                <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.1rem', color: 'var(--on-surface)', marginBottom: '0.4rem' }}>
+                <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', color: 'var(--on-surface)', marginBottom: '0.4rem' }}>
                   Site Banner
                 </h2>
-                <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.8rem', color: 'var(--on-surface-variant)', marginBottom: '1.5rem' }}>
-                  Post a message visible to all visitors at the top of the site. Leave blank to hide.
+                <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.85rem', color: 'var(--on-surface-variant)', marginBottom: '1.25rem' }}>
+                  Post a message visible to signed-in roommates at the top of the site. Leave blank to hide.
                 </p>
 
                 {bannerText && (
-                  <div style={{ padding: '0.75rem 1rem', background: 'rgba(129,90,91,0.1)', border: '1.5px solid rgba(129,90,91,0.3)', borderRadius: '0.5rem', marginBottom: '1.25rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                  <div style={{ padding: '0.75rem 1rem', background: 'rgba(129,90,91,0.1)', border: '1.5px solid rgba(129,90,91,0.3)', borderRadius: '0.5rem', marginBottom: '1rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                     <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: accent, fontVariationSettings: "'FILL' 1" }}>campaign</span>
-                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.85rem', color: accent }}><strong>Live banner:</strong> {bannerText}</p>
+                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.88rem', color: accent }}><strong>Live banner:</strong> {bannerText}</p>
                   </div>
                 )}
 
-                <textarea
-                  value={bannerInput}
-                  onChange={e => setBannerInput(e.target.value)}
-                  placeholder="e.g. 🎉 The site just got a huge update! Check everyone's profiles."
-                  rows={3}
-                  style={{ width: '100%', padding: '0.875rem 1rem', border: '2px solid rgba(189,187,146,0.4)', borderRadius: '0.625rem', fontFamily: 'var(--font-label)', fontSize: '0.9rem', color: 'var(--on-surface)', background: 'var(--surface-container)', outline: 'none', resize: 'vertical', marginBottom: '1rem', boxSizing: 'border-box' }}
-                />
+                <textarea value={bannerInput} onChange={(e) => setBannerInput(e.target.value)} placeholder="Write an announcement..." rows={3} style={{ ...inputCss, resize: 'vertical', marginBottom: '1rem' }} />
                 <div style={{ display: 'flex', gap: '0.6rem' }}>
-                  <button onClick={saveBanner} disabled={saving} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.65rem 1.25rem', background: accent, color: 'white', border: 'none', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer' }}>
+                  <button onClick={saveBanner} disabled={saving} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.65rem 1.25rem', background: accent, color: 'white', border: 'none', borderRadius: '999px', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer' }}>
                     <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>save</span>
                     {saving ? 'Saving...' : 'Save Banner'}
                   </button>
                   {bannerText && (
-                    <button onClick={clearBanner} disabled={saving} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.65rem 1.25rem', background: 'transparent', color: '#be2d06', border: '1.5px solid rgba(190,45,6,0.25)', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 600, fontSize: '0.85rem', cursor: 'pointer' }}>
+                    <button onClick={clearBanner} disabled={saving} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.65rem 1.25rem', background: 'transparent', color: '#be2d06', border: '1.5px solid rgba(190,45,6,0.28)', borderRadius: '999px', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.88rem', cursor: 'pointer' }}>
                       <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>close</span>
                       Clear Banner
                     </button>
@@ -500,13 +791,140 @@ export default function Admin() {
         )}
       </div>
 
+      {/* ── MODALS ── */}
+      <AnimatePresence>
+        {editMem && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={(e) => { if (e.target === e.currentTarget) setEditMem(null); }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+            <motion.div initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }} style={{ background: 'var(--surface-container)', padding: '1.75rem', borderRadius: '1rem', width: '100%', maxWidth: '28rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', margin: 0 }}>Edit Memory</h3>
+              <div>
+                <label style={labelCss}>Caption / Title (optional)</label>
+                <input type="text" value={memForm.caption} onChange={(e) => setMemForm({ ...memForm, caption: e.target.value })} style={inputCss} />
+              </div>
+              {editMem.type === 'text' && (
+                <div>
+                  <label style={labelCss}>Note Text</label>
+                  <textarea rows={4} value={memForm.text} onChange={(e) => setMemForm({ ...memForm, text: e.target.value })} style={{ ...inputCss, resize: 'vertical' }} />
+                </div>
+              )}
+              <div>
+                <label style={labelCss}>Date Taken</label>
+                <input type="date" value={memForm.takenAt} max={toYmd(new Date())} onChange={(e) => setMemForm({ ...memForm, takenAt: e.target.value })} style={inputCss} />
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontFamily: 'var(--font-label)', fontSize: '0.85rem' }}>
+                <input type="checkbox" checked={memForm.visible} onChange={(e) => setMemForm({ ...memForm, visible: e.target.checked })} />
+                Visible on books &amp; Room Wall
+              </label>
+              <div style={{ display: 'flex', gap: '0.6rem' }}>
+                <button onClick={() => setEditMem(null)} style={{ flex: 1, padding: '0.65rem', border: '1.5px solid rgba(189,187,146,0.4)', borderRadius: '999px', background: 'transparent', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
+                <button onClick={saveMemoryEdit} disabled={saving} style={{ flex: 1, padding: '0.65rem', border: 'none', borderRadius: '999px', background: accent, color: 'white', fontWeight: 700, cursor: 'pointer' }}>{saving ? 'Saving...' : 'Save'}</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {showAddMem && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={(e) => { if (e.target === e.currentTarget) setShowAddMem(false); }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+            <motion.div initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }} style={{ background: 'var(--surface-container)', padding: '1.75rem', borderRadius: '1rem', width: '100%', maxWidth: '28rem', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', margin: 0 }}>Add Memory to Any Book</h3>
+              <div>
+                <label style={labelCss}>Which Roommate&apos;s Book?</label>
+                <select value={newMem.authorNickname} onChange={(e) => setNewMem({ ...newMem, authorNickname: e.target.value })} style={inputCss}>
+                  {roommates.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                {['photo', 'text'].map((t) => (
+                  <button key={t} onClick={() => setNewMem({ ...newMem, type: t })} style={{ flex: 1, padding: '0.5rem', borderRadius: '0.5rem', border: `2px solid ${newMem.type === t ? accent : 'rgba(189,187,146,0.4)'}`, background: newMem.type === t ? `${accent}18` : 'transparent', fontWeight: 700, cursor: 'pointer' }}>
+                    {t === 'photo' ? 'Photo' : 'Text Note'}
+                  </button>
+                ))}
+              </div>
+              {newMem.type === 'photo' ? (
+                <div>
+                  <input type="file" accept="image/*" onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const detected = await extractPhotoDate(f);
+                    setNewMem((prev) => ({ ...prev, file: f, preview: URL.createObjectURL(f), takenAt: detected.date, dateHint: detected.source === 'camera' ? 'Detected from photo' : 'From file date' }));
+                  }} />
+                  {newMem.preview && <img src={newMem.preview} alt="" style={{ maxHeight: '140px', marginTop: '0.5rem', borderRadius: '0.4rem' }} />}
+                </div>
+              ) : (
+                <textarea rows={4} placeholder="Write memory text..." value={newMem.text} onChange={(e) => setNewMem({ ...newMem, text: e.target.value })} style={{ ...inputCss, resize: 'vertical' }} />
+              )}
+              <div>
+                <label style={labelCss}>Caption (optional)</label>
+                <input type="text" value={newMem.caption} onChange={(e) => setNewMem({ ...newMem, caption: e.target.value })} style={inputCss} />
+              </div>
+              <div>
+                <label style={labelCss}>Date Taken {newMem.dateHint ? `(${newMem.dateHint})` : ''}</label>
+                <input type="date" value={newMem.takenAt} max={toYmd(new Date())} onChange={(e) => setNewMem({ ...newMem, takenAt: e.target.value, dateHint: '' })} style={inputCss} />
+              </div>
+              <div style={{ display: 'flex', gap: '0.6rem' }}>
+                <button onClick={() => setShowAddMem(false)} style={{ flex: 1, padding: '0.65rem', border: '1.5px solid rgba(189,187,146,0.4)', borderRadius: '999px', background: 'transparent', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
+                <button onClick={handleAddMemoryAdmin} disabled={saving} style={{ flex: 1, padding: '0.65rem', border: 'none', borderRadius: '999px', background: accent, color: 'white', fontWeight: 700, cursor: 'pointer' }}>{saving ? 'Uploading...' : 'Save'}</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {editNote && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={(e) => { if (e.target === e.currentTarget) setEditNote(null); }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+            <motion.div initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }} style={{ background: 'var(--surface-container)', padding: '1.75rem', borderRadius: '1rem', width: '100%', maxWidth: '28rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', margin: 0 }}>Edit Book Note</h3>
+              <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.78rem', color: 'var(--on-surface-variant)', margin: 0 }}>
+                By <strong>{editNote.author}</strong> in <strong>{editNote.roommateId}&apos;s book</strong>
+              </p>
+              <textarea rows={4} value={noteEditText} onChange={(e) => setNoteEditText(e.target.value)} style={{ ...inputCss, resize: 'vertical' }} />
+              <div style={{ display: 'flex', gap: '0.6rem' }}>
+                <button onClick={() => setEditNote(null)} style={{ flex: 1, padding: '0.65rem', border: '1.5px solid rgba(189,187,146,0.4)', borderRadius: '999px', background: 'transparent', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
+                <button onClick={saveNoteEdit} disabled={saving || !noteEditText.trim()} style={{ flex: 1, padding: '0.65rem', border: 'none', borderRadius: '999px', background: accent, color: 'white', fontWeight: 700, cursor: 'pointer' }}>{saving ? 'Saving...' : 'Save Note'}</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {editUser && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={(e) => { if (e.target === e.currentTarget) setEditUser(null); }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+            <motion.div initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }} style={{ background: 'var(--surface-container)', padding: '1.75rem', borderRadius: '1rem', width: '100%', maxWidth: '24rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', margin: 0 }}>Edit Account ({editUser.nickname})</h3>
+              <div>
+                <label style={labelCss}>Display Name</label>
+                <input type="text" value={userForm.displayNickname} onChange={(e) => setUserForm({ ...userForm, displayNickname: e.target.value })} style={inputCss} />
+              </div>
+              <div>
+                <label style={labelCss}>Role</label>
+                <select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })} style={inputCss}>
+                  <option value="user">user</option>
+                  <option value="admin">admin</option>
+                </select>
+              </div>
+              <div style={{ display: 'flex', gap: '0.6rem' }}>
+                <button onClick={() => setEditUser(null)} style={{ flex: 1, padding: '0.65rem', border: '1.5px solid rgba(189,187,146,0.4)', borderRadius: '999px', background: 'transparent', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
+                <button onClick={saveUserEdit} disabled={saving} style={{ flex: 1, padding: '0.65rem', border: 'none', borderRadius: '999px', background: accent, color: 'white', fontWeight: 700, cursor: 'pointer' }}>{saving ? 'Saving...' : 'Save'}</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {pinTarget && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={(e) => { if (e.target === e.currentTarget) setPinTarget(null); }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+            <motion.div initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }} style={{ background: 'var(--surface-container)', padding: '2rem', borderRadius: '1rem', width: '100%', maxWidth: '26rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', marginBottom: '0.5rem' }}>Reset PIN via Firebase Auth</h3>
+              <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.84rem', color: 'var(--on-surface-variant)', lineHeight: 1.5, marginBottom: '1rem' }}>
+                For security, PINs are hashed inside <strong>Firebase Authentication</strong>. To reset <strong>{pinTarget.displayNickname}</strong>&apos;s PIN, run <code>node seed-users.mjs</code> locally and enter the new PIN when prompted (leave others blank to keep them unchanged).
+              </p>
+              <button onClick={() => setPinTarget(null)} style={{ width: '100%', padding: '0.65rem', border: 'none', borderRadius: '999px', background: accent, color: 'white', fontWeight: 700, cursor: 'pointer' }}>Got it</button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Toast */}
       <AnimatePresence>
         {toast && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }}
-            style={{ position: 'fixed', bottom: '1.5rem', left: '50%', transform: 'translateX(-50%)', padding: '0.75rem 1.5rem', background: toast.type === 'error' ? '#be2d06' : '#3c6d5e', color: 'white', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.85rem', boxShadow: '0 8px 24px rgba(0,0,0,0.2)', zIndex: 10000, whiteSpace: 'nowrap' }}
-          >
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} style={{ position: 'fixed', bottom: '1.5rem', left: '50%', transform: 'translateX(-50%)', padding: '0.75rem 1.5rem', background: toast.type === 'error' ? '#be2d06' : '#3c6d5e', color: 'white', borderRadius: '999px', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.86rem', boxShadow: '0 8px 24px rgba(0,0,0,0.2)', zIndex: 10000, whiteSpace: 'nowrap' }}>
             {toast.msg}
           </motion.div>
         )}

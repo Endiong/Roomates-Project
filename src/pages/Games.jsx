@@ -6,31 +6,25 @@ import { roommates } from '../data/roommates';
 const QUOTES = [
   { text: "If it's not at least 2 AM, is it even a creative breakthrough?", author: 'divine' },
   { text: "Give me a library card and a quiet Sunday, and I will outlast you all.", author: 'nova' },
-  { text: "A room without plants is like a day without sunshine.", author: 'joy' },
   { text: "The best stories never start with 'and then I stayed home.'", author: 'esther' },
-  { text: "Some of us are just trying to live slowly in a fast world.", author: 'ediomo' },
   { text: "Food is how I say everything I don't know how to put into words.", author: 'endiong' },
   { text: "I know exactly which pile my keys are in.", author: 'divine' },
-  { text: "Stay green, roommate!", author: 'joy' },
   { text: "There will be a house-wide inventory audit.", author: 'nova' },
   { text: "We wouldn't have it any other way.", author: 'esther' },
 ];
 
 const TRIVIA = [
-  { q: "Who moved in with exactly 11 plants on day one?", options: ['Joy', 'Nova', 'Esther', 'Endiong'], answer: 'Joy' },
-  { q: "Which roommate has read over 300 books?", options: ['Divine', 'Esther', 'Nova', 'Ediomo'], answer: 'Nova' },
-  { q: "Who started exactly 47 art projects?", options: ['Endiong', 'Esther', 'Divine', 'Ediomo'], answer: 'Divine' },
-  { q: "Who invented the Wednesday Pasta Ritual?", options: ['Joy', 'Endiong', 'Nova', 'Esther'], answer: 'Endiong' },
-  { q: "Which roommate has taken 280+ Polaroid photos?", options: ['Esther', 'Ediomo', 'Joy', 'Divine'], answer: 'Ediomo' },
-  { q: "Who once got the group lost for 3 hours on a road trip?", options: ['Ediomo', 'Nova', 'Esther', 'Endiong'], answer: 'Esther' },
-  { q: "Who 'wins' with the lowest messiness score (5%)?", options: ['Joy', 'Nova', 'Ediomo', 'Endiong'], answer: 'Nova' },
-  { q: "Which roommate has slept through 10 alarms?", options: ['Joy', 'Endiong', 'Esther', 'Divine'], answer: 'Divine' },
+  { q: "Which roommate is always awake at 3 AM coding?", options: ['Divine', 'Nova', 'Esther', 'Endiong'], answer: 'Endiong' },
+  { q: "Who always has shawarma or suya to share?", options: ['Divine', 'Esther', 'Nova', 'Endiong'], answer: 'Divine' },
+  { q: "Whose MacBook broke in Week 1 of school?", options: ['Endiong', 'Esther', 'Divine', 'Nova'], answer: 'Nova' },
+  { q: "Who lies down to 'read' and falls asleep in 5 minutes?", options: ['Divine', 'Endiong', 'Nova', 'Esther'], answer: 'Esther' },
+  { q: "Who built this entire Room 3 website?", options: ['Esther', 'Endiong', 'Nova', 'Divine'], answer: 'Endiong' },
 ];
 
 const CLASH_TRAITS = [
   { trait: 'Messiest', key: 'messiness' },
   { trait: 'Most Chaotic', key: 'chaosLevel' },
-  { trait: 'Most Mysterious', key: null, fun: ['luna', 'sofia', 'aisha', 'maya', 'elena', 'chloe'] },
+  { trait: 'Most Mysterious', key: null, fun: ['divine', 'endiong', 'nova', 'esther'] },
 ];
 
 function shuffle(arr) {
