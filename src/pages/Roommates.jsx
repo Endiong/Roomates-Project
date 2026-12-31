@@ -88,30 +88,30 @@ export default function Roommates() {
           lineHeight: 1.5,
           transform: 'rotate(-0.5deg)',
         }}>
-          Six curators. One shared story. Enough energy to power a small city.
+          Four curators. One shared story. Enough energy to power a small city.
         </p>
       </motion.div>
 
-      {/* ─── GRID — 3 columns on desktop, 2 on mobile ─── */}
+      {/* ─── GRID — 4 columns on desktop (one single row!), 2 on mobile ─── */}
       <motion.div
         initial="hidden"
         animate="show"
         variants={stagger}
         className="roommates-grid"
         style={{
-          maxWidth: '48rem',
+          maxWidth: '72rem',
           margin: '0 auto',
           padding: '0 1.25rem 5rem',
           display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gap: '3rem 1.5rem',
+          gridTemplateColumns: 'repeat(4, 1fr)',
+          gap: '2.5rem 1.35rem',
           alignItems: 'start',
         }}
       >
         {roommates.map((roommate, i) => {
           const theme = roommateThemes[roommate.id];
           const washi = WASHI_STYLES[i];
-          const isOffset = i % 3 === 1; // middle column staggered down
+          const isOffset = i % 2 === 1; // gentle alternating stagger across all 4 cards
 
           return (
             <motion.div

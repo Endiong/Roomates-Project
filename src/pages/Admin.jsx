@@ -8,7 +8,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import { roommates, roommateThemes } from '../data/roommates';
 import { uploadPhoto, optimizeCloudinaryUrl } from '../firebase/storage';
-import { extractPhotoDate, toYmd } from '../utils/colorAndDate';
+import { toYmd } from '../utils/colorAndDate';
+import { BOOK_FONT_OPTIONS } from '../components/MemoryBook';
 import {
   getAllMemoriesAdmin,
   getAllUsers,
@@ -23,7 +24,8 @@ import {
   setProfile,
   updateUserDoc,
   setBanner,
-  getBanner,
+  setBookFont,
+  getSiteConfig,
 } from '../firebase/db';
 
 const fadeUp = {
@@ -70,6 +72,7 @@ export default function Admin() {
   const [profiles, setProfiles] = useState({});
   const [bannerText, setBannerText] = useState('');
   const [bannerInput, setBannerInput] = useState('');
+  const [bookFont, setBookFontState] = useState('Mansalva');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
@@ -91,9 +94,7 @@ export default function Admin() {
     preview: '',
     caption: '',
     text: '',
-    takenAt: toYmd(new Date()),
     authorNickname: roommates[0]?.id || 'divine',
-    dateHint: '',
   });
 
   // Note Edit Modal
@@ -121,17 +122,18 @@ export default function Admin() {
     async function load() {
       setLoading(true);
       try {
-        const [mems, usrs, bnr, notes, profs] = await Promise.all([
+        const [mems, usrs, siteCfg, notes, profs] = await Promise.all([
           getAllMemoriesAdmin(),
           getAllUsers(),
-          getBanner(),
+          getSiteConfig(),
           getAllProfileNotes(),
           getAllProfiles(),
         ]);
         setMemories(mems);
         setUsers(usrs);
-        setBannerText(bnr || '');
-        setBannerInput(bnr || '');
+        setBannerText(siteCfg.banner || '');
+        setBannerInput(siteCfg.banner || '');
+        setBookFontState(siteCfg.bookFont || 'Mansalva');
         setProfileNotes(notes);
         setProfiles(profs);
       } catch (e) {
@@ -228,7 +230,7 @@ export default function Admin() {
         author: target?.name || newMem.authorNickname,
         authorNickname: newMem.authorNickname,
         visible: true,
-        takenAt: newMem.takenAt || toYmd(new Date()),
+        takenAt: toYmd(new Date()),
         rotation: Math.floor(Math.random() * 5) - 2,
       };
       if (newMem.type === 'photo') {
@@ -242,7 +244,7 @@ export default function Admin() {
       setShowAddMem(false);
       setNewMem({
         type: 'photo', file: null, preview: '', caption: '', text: '',
-        takenAt: toYmd(new Date()), authorNickname: roommates[0]?.id || 'divine', dateHint: '',
+        authorNickname: roommates[0]?.id || 'divine',
       });
       showToast('Memory added');
     } catch (e) {
@@ -360,6 +362,18 @@ export default function Admin() {
     showToast('Banner cleared.');
   }
 
+  async function handleSelectBookFont(fontId) {
+    setSaving(true);
+    try {
+      await setBookFont(fontId);
+      setBookFontState(fontId);
+      showToast('Memory Book writing font updated');
+    } catch (e) {
+      showToast('Failed to update font: ' + e.message, 'error');
+    }
+    setSaving(false);
+  }
+
   // ── Derived Stats & Filters
   const visibleMems = memories.filter((m) => m.visible !== false).length;
   const hiddenMems = memories.filter((m) => m.visible === false).length;
@@ -453,7 +467,7 @@ export default function Admin() {
                       { label: 'Edit Profiles', tab: 'Profiles', icon: 'person' },
                       { label: 'Edit Notes', tab: 'Profile Notes', icon: 'sticky_note_2' },
                       { label: 'Manage Users', tab: 'Users', icon: 'group' },
-                      { label: 'Edit Banner', tab: 'Banner', icon: 'campaign' },
+                      { label: 'Banner & Font', tab: 'Banner', icon: 'campaign' },
                     ].map((a) => (
                       <button key={a.label} onClick={() => setActiveTab(a.tab)} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.6rem 1.1rem', background: 'var(--background)', border: '1.5px solid rgba(189,187,146,0.4)', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.84rem', color: 'var(--on-surface)', cursor: 'pointer' }}>
                         <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>{a.icon}</span>
@@ -785,6 +799,50 @@ export default function Admin() {
                     </button>
                   )}
                 </div>
+
+                {/* Book Writing Font (Admin-only global style) */}
+                <div style={{ marginTop: '2.25rem', paddingTop: '1.75rem', borderTop: '1px solid rgba(189,187,146,0.35)' }}>
+                  <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', color: 'var(--on-surface)', marginBottom: '0.35rem' }}>
+                    Memory Book Writing Font
+                  </h2>
+                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.85rem', color: 'var(--on-surface-variant)', marginBottom: '1.1rem' }}>
+                    Admin-only control across every roommate&apos;s Memory Book. Custom font file uploads are disabled so the layout stays clean.
+                  </p>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '0.75rem' }}>
+                    {BOOK_FONT_OPTIONS.map((f) => {
+                      const active = bookFont === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleSelectBookFont(f.id)}
+                          style={{
+                            textAlign: 'left',
+                            padding: '0.9rem 1rem',
+                            borderRadius: '0.75rem',
+                            border: `2px solid ${active ? accent : 'rgba(189,187,146,0.38)'}`,
+                            background: active ? `${accent}14` : 'var(--surface-container)',
+                            cursor: saving ? 'not-allowed' : 'pointer',
+                            transition: 'all 0.15s ease',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.35rem' }}>
+                            <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.07em', color: active ? accent : 'var(--on-surface-variant)' }}>
+                              {f.label}
+                            </span>
+                            {active && (
+                              <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: accent, fontVariationSettings: "'FILL' 1" }}>check_circle</span>
+                            )}
+                          </div>
+                          <p style={{ fontFamily: f.css, fontSize: '1.35rem', color: 'var(--on-surface)', margin: 0, lineHeight: 1.25 }}>
+                            add a memory
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </motion.div>
             )}
           </>
@@ -842,11 +900,10 @@ export default function Admin() {
               </div>
               {newMem.type === 'photo' ? (
                 <div>
-                  <input type="file" accept="image/*" onChange={async (e) => {
+                  <input type="file" accept="image/*" onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (!f) return;
-                    const detected = await extractPhotoDate(f);
-                    setNewMem((prev) => ({ ...prev, file: f, preview: URL.createObjectURL(f), takenAt: detected.date, dateHint: detected.source === 'camera' ? 'Detected from photo' : 'From file date' }));
+                    setNewMem((prev) => ({ ...prev, file: f, preview: URL.createObjectURL(f) }));
                   }} />
                   {newMem.preview && <img src={newMem.preview} alt="" style={{ maxHeight: '140px', marginTop: '0.5rem', borderRadius: '0.4rem' }} />}
                 </div>
@@ -856,10 +913,6 @@ export default function Admin() {
               <div>
                 <label style={labelCss}>Caption (optional)</label>
                 <input type="text" value={newMem.caption} onChange={(e) => setNewMem({ ...newMem, caption: e.target.value })} style={inputCss} />
-              </div>
-              <div>
-                <label style={labelCss}>Date Taken {newMem.dateHint ? `(${newMem.dateHint})` : ''}</label>
-                <input type="date" value={newMem.takenAt} max={toYmd(new Date())} onChange={(e) => setNewMem({ ...newMem, takenAt: e.target.value, dateHint: '' })} style={inputCss} />
               </div>
               <div style={{ display: 'flex', gap: '0.6rem' }}>
                 <button onClick={() => setShowAddMem(false)} style={{ flex: 1, padding: '0.65rem', border: '1.5px solid rgba(189,187,146,0.4)', borderRadius: '999px', background: 'transparent', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>

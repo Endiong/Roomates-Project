@@ -88,7 +88,8 @@ rules_version = '2';
 // Collection: config
 // Document ID: site
 // Fields:
-//   - banner: string (required, 0..500 chars)
+//   - banner: string (optional, 0..500 chars)
+//   - bookFont: string (optional, 0..60 chars)
 //
 // ===============================================================
 
@@ -276,9 +277,9 @@ service cloud.firestore {
     }
 
     function isValidSiteConfig(data) {
-      return hasRequiredFields(data, ['banner']) &&
-        hasOnlyAllowedFields(data, ['banner']) &&
-        isValidString(data.banner, 0, 500);
+      return hasOnlyAllowedFields(data, ['banner', 'bookFont']) &&
+        isOptionalString(data, 'banner', 0, 500) &&
+        isOptionalString(data, 'bookFont', 0, 60);
     }
 
     // ─── Collection Rules ─────────────────────────────────────────

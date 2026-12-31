@@ -189,14 +189,23 @@ export async function deleteMood(nickname) {
 
 // ─── SITE CONFIG (banner, etc.) ───────────────────────────────────────────
 
-export async function getBanner() {
+export async function getSiteConfig() {
   const ref = doc(db, 'config', 'site');
   const snap = await getDoc(ref);
-  if (!snap.exists()) return '';
-  return snap.data().banner || '';
+  return snap.exists() ? snap.data() : {};
+}
+
+export async function getBanner() {
+  const data = await getSiteConfig();
+  return data.banner || '';
 }
 
 export async function setBanner(text) {
   const ref = doc(db, 'config', 'site');
   return setDoc(ref, { banner: text }, { merge: true });
+}
+
+export async function setBookFont(fontName) {
+  const ref = doc(db, 'config', 'site');
+  return setDoc(ref, { bookFont: fontName }, { merge: true });
 }

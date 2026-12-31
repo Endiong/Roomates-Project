@@ -15,12 +15,13 @@ import {
   getMoods,
   setMood,
   deleteMood,
+  getSiteConfig,
+  setBookFont,
 } from '../firebase/db';
 import { uploadPhoto, optimizeCloudinaryUrl } from '../firebase/storage';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MemoryBookShelf, MemoryBookReader } from '../components/MemoryBook';
 import {
-  extractPhotoDate,
   getEntryDate,
   formatMonthYear,
   getMonthKey,
@@ -163,8 +164,10 @@ function FramePreviewCard({ fr, selected, onClick, preview }) {
 }
 
 // ── Add Memory Modal ──────────────────────────────────────────────
-function AddMemoryModal({ onClose, onAdded }) {
+function AddMemoryModal({ onClose, onAdded, targetAuthorNickname, targetAuthorName }) {
   const { currentUser } = useAuth();
+  const effectiveNickname = targetAuthorNickname || currentUser.nickname;
+  const effectiveAuthor = targetAuthorName || currentUser.displayNickname || currentUser.nickname;
   const [type, setType] = useState('photo');
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState('');
@@ -172,27 +175,15 @@ function AddMemoryModal({ onClose, onAdded }) {
   const [template, setTemplate] = useState('sticky');
   const [caption, setCaption] = useState('');
   const [noteText, setNoteText] = useState('');
-  const [takenAt, setTakenAt] = useState(toYmd(new Date()));
-  const [dateHint, setDateHint] = useState('');
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
 
-  async function pickFile(e) {
+  function pickFile(e) {
     const f = e.target.files?.[0];
     if (!f) return;
     setFile(f);
     setPreview(URL.createObjectURL(f));
-    setDateHint('Reading photo date...');
-    const detected = await extractPhotoDate(f);
-    if (detected?.date) {
-      setTakenAt(detected.date);
-      if (detected.source === 'camera') setDateHint('Date pulled from your phone photo');
-      else if (detected.source === 'file') setDateHint('No camera date found — using file date (edit if needed)');
-      else setDateHint('');
-    } else {
-      setDateHint('');
-    }
   }
 
   async function submit() {
@@ -200,6 +191,7 @@ function AddMemoryModal({ onClose, onAdded }) {
     if (type === 'text' && !noteText.trim()) { setError('Please write something!'); return; }
     setError('');
     setSaving(true);
+    const uploadDate = toYmd(new Date());
     try {
       if (type === 'photo') {
         const url = await uploadPhoto(file);
@@ -208,10 +200,10 @@ function AddMemoryModal({ onClose, onAdded }) {
           photoUrl: url,
           caption: caption.trim(),
           frame,
-          author: currentUser.displayNickname || currentUser.nickname,
-          authorNickname: currentUser.nickname,
+          author: effectiveAuthor,
+          authorNickname: effectiveNickname,
           visible: true,
-          takenAt,
+          takenAt: uploadDate,
           rotation: Math.floor(Math.random() * 7) - 3,
         });
       } else {
@@ -220,10 +212,10 @@ function AddMemoryModal({ onClose, onAdded }) {
           text: noteText.trim(),
           caption: caption.trim(),
           template,
-          author: currentUser.displayNickname || currentUser.nickname,
-          authorNickname: currentUser.nickname,
+          author: effectiveAuthor,
+          authorNickname: effectiveNickname,
           visible: true,
-          takenAt,
+          takenAt: uploadDate,
           rotation: Math.floor(Math.random() * 7) - 3,
         });
       }
@@ -337,25 +329,6 @@ function AddMemoryModal({ onClose, onAdded }) {
           placeholder="Add now or leave blank and write it later"
           style={{ width: '100%', boxSizing: 'border-box', padding: '0.6rem 0.75rem', borderRadius: '0.5rem', border: '1.5px solid rgba(189,187,146,0.4)', background: 'var(--surface-container-low)', fontFamily: 'var(--font-body)', fontSize: '0.95rem', color: 'var(--on-surface)', outline: 'none' }}
         />
-      </div>
-
-      {/* Date taken (auto-read from photo EXIF) */}
-      <div>
-        <label style={{ display: 'block', fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--on-surface-variant)', marginBottom: '0.4rem' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>When was this? <span className="material-symbols-outlined" style={{ fontSize: '0.9rem' }}>calendar_today</span></span>
-        </label>
-        <input
-          type="date"
-          value={takenAt}
-          max={toYmd(new Date())}
-          onChange={e => { setTakenAt(e.target.value); setDateHint(''); }}
-          style={{ width: '100%', boxSizing: 'border-box', padding: '0.6rem 0.75rem', borderRadius: '0.5rem', border: '1.5px solid rgba(189,187,146,0.4)', background: 'var(--surface-container-low)', fontFamily: 'var(--font-body)', fontSize: '0.92rem', color: 'var(--on-surface)', outline: 'none' }}
-        />
-        {dateHint && (
-          <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', color: 'var(--secondary)', fontWeight: 600, marginTop: '0.3rem' }}>
-            {dateHint}
-          </p>
-        )}
       </div>
 
       {error && (
@@ -1122,8 +1095,11 @@ export default function Memories() {
   const [memories, setMemories] = useState([]);
   const [allNotes, setAllNotes] = useState([]);
   const [profileOverrides, setProfileOverrides] = useState({});
+  const [bookFont, setBookFontState] = useState('Mansalva');
   const [loadingMems, setLoadingMems] = useState(true);
   const [expandedMem, setExpandedMem] = useState(null);
+  const [landedBookId, setLandedBookId] = useState(null);
+  const shelfRefs = useRef({});
 
   useEffect(() => {
     if (bookParam && roommates.some((r) => r.id === bookParam)) {
@@ -1194,14 +1170,16 @@ export default function Memories() {
     setLoadingMems(true);
     try {
       const adminMode = isAdmin();
-      const [mems, notes, profs] = await Promise.all([
+      const [mems, notes, profs, siteCfg] = await Promise.all([
         getMemories(adminMode),
         getAllProfileNotes().catch(() => []),
         getAllProfiles().catch(() => ({})),
+        getSiteConfig().catch(() => ({})),
       ]);
       setMemories(adminMode ? mems : mems.filter(m => m.visible !== false));
       setAllNotes(notes);
       setProfileOverrides(profs);
+      setBookFontState(siteCfg.bookFont || 'Mansalva');
     } catch (e) {
       console.error('Failed to load memories:', e);
     }
@@ -1232,6 +1210,11 @@ export default function Memories() {
   async function handleDeleteBookNote(noteId) {
     await deleteProfileNote(noteId);
     setAllNotes((prev) => prev.filter((n) => n.id !== noteId));
+  }
+
+  async function handleChangeBookFont(fontId) {
+    await setBookFont(fontId);
+    setBookFontState(fontId);
   }
 
   const bookCountsByRoommate = useMemo(() => {
@@ -1267,8 +1250,13 @@ export default function Memories() {
   }
 
   function closeBook() {
+    const closingId = openBookId;
     setOpenBookId(null);
     setSearchParams({});
+    if (closingId) {
+      setLandedBookId(closingId);
+      setTimeout(() => setLandedBookId((cur) => (cur === closingId ? null : cur)), 650);
+    }
   }
 
   useEffect(() => {
@@ -1276,8 +1264,8 @@ export default function Memories() {
     fetchMoods();
   }, [currentUser?.nickname, currentUser?.role]);
 
-  async function handleDelete(id) {
-    if (!confirm('Delete this memory permanently?')) return;
+  async function handleDelete(id, skipConfirm = false) {
+    if (!skipConfirm && !confirm('Delete this memory permanently?')) return;
     await deleteMemory(id);
     setMemories(prev => prev.filter(m => m.id !== id));
   }
@@ -1675,7 +1663,7 @@ export default function Memories() {
         {showModal && (
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-            style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(57,57,27,0.5)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
+            style={{ position: 'fixed', inset: 0, zIndex: 460, background: 'rgba(12,16,28,0.68)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}
             onClick={e => { if (e.target === e.currentTarget) setShowModal(false); }}
           >
             <motion.div
@@ -1685,12 +1673,25 @@ export default function Memories() {
               {/* Scrapbook paper feel — washi tape at top */}
               <div style={{ position: 'absolute', top: '-0.75rem', left: '50%', transform: 'translateX(-50%) rotate(-1deg)', width: '7rem', height: '1.5rem', background: 'rgba(185,238,219,0.7)', backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 8px, rgba(255,255,255,0.15) 8px, rgba(255,255,255,0.15) 16px)', zIndex: 10 }} />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-                <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.25rem', color: 'var(--primary)' }}>Add a Memory</h3>
+                <div>
+                  <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.25rem', color: 'var(--primary)', margin: 0 }}>Add a Memory</h3>
+                  {isAdmin() && activeBookRoommate && (
+                    <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.76rem', color: 'var(--on-surface-variant)', margin: '0.15rem 0 0' }}>
+                      Saving into {activeBookRoommate.name}&apos;s book
+                    </p>
+                  )}
+                </div>
                 <button onClick={() => setShowModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--on-surface-variant)' }}>
                   <span className="material-symbols-outlined">close</span>
                 </button>
               </div>
-              <AddMemoryModal key={modalKey} onClose={() => setShowModal(false)} onAdded={fetchMemories} />
+              <AddMemoryModal
+                key={modalKey}
+                targetAuthorNickname={isAdmin() && activeBookRoommate ? activeBookRoommate.id : undefined}
+                targetAuthorName={isAdmin() && activeBookRoommate ? activeBookRoommate.name : undefined}
+                onClose={() => setShowModal(false)}
+                onAdded={fetchMemories}
+              />
             </motion.div>
           </motion.div>
         )}
@@ -1703,9 +1704,11 @@ export default function Memories() {
             <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.14em', color: 'var(--on-surface-variant)', opacity: 0.7, marginBottom: '0.25rem' }}>Live from our scrapbook</p>
             <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 900, fontSize: 'clamp(1.4rem, 3.5vw, 2rem)', letterSpacing: '-0.04em', color: 'var(--primary)' }}>
               {viewMode === 'books' ? 'Memory Books' : 'Room Memory Wall'}
-              <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.9rem', color: 'var(--outline)', marginLeft: '0.75rem', fontWeight: 600 }}>
-                ({memories.length} {memories.length === 1 ? 'memory' : 'memories'})
-              </span>
+              {viewMode === 'wall' && (
+                <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.9rem', color: 'var(--outline)', marginLeft: '0.75rem', fontWeight: 600 }}>
+                  ({memories.length} {memories.length === 1 ? 'memory' : 'memories'})
+                </span>
+              )}
             </h2>
           </div>
 
@@ -1742,8 +1745,8 @@ export default function Memories() {
               </button>
             </div>
 
-          {/* Upload Button */}
-          {currentUser && !isAdmin() ? (
+          {/* Upload Button — only on Room Wall (inside Books, each person adds straight into their book via + add a memory) */}
+          {viewMode === 'wall' && currentUser && !isAdmin() ? (
             <button
               onClick={() => { setModalKey(k => k + 1); setShowModal(true); }}
               style={{
@@ -1767,7 +1770,7 @@ export default function Memories() {
               onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(129,90,91,0.25)'; }}
             >
               <span className="material-symbols-outlined" style={{ fontSize: '1.1rem' }}>add_a_photo</span>
-              Add Memory
+              Add to My Book
             </button>
           ) : null}
           </div>
@@ -1790,30 +1793,37 @@ export default function Memories() {
             ))}
           </div>
         ) : viewMode === 'books' ? (
-          activeBookRoommate ? (
-            <MemoryBookReader
-              roommate={activeBookRoommate}
-              bookColor={profileOverrides?.[activeBookRoommate.id]?.themeColor || roommateThemes[activeBookRoommate.id]?.accentColor || '#815a5b'}
-              entries={activeBookEntries}
-              currentUser={currentUser}
-              isAdminUser={isAdmin()}
-              onBack={closeBook}
-              onAddMemory={() => { setModalKey((k) => k + 1); setShowModal(true); }}
-              onAddNote={(text, template) => handleAddBookNote(activeBookRoommate.id, text, template)}
-              onSaveMemory={handleSaveMemory}
-              onDeleteMemory={handleDelete}
-              onSaveNote={handleSaveBookNote}
-              onDeleteNote={handleDeleteBookNote}
-            />
-          ) : (
+          <>
             <MemoryBookShelf
               roommates={roommates}
               themes={roommateThemes}
               profileOverrides={profileOverrides}
               countsByRoommate={bookCountsByRoommate}
               onOpenBook={openBook}
+              shelfRefs={shelfRefs}
+              landedBookId={landedBookId}
             />
-          )
+            {activeBookRoommate && (
+              <MemoryBookReader
+                roommate={activeBookRoommate}
+                bookColor={profileOverrides?.[activeBookRoommate.id]?.themeColor || roommateThemes[activeBookRoommate.id]?.accentColor || '#815a5b'}
+                bookFont={bookFont}
+                onChangeBookFont={handleChangeBookFont}
+                entries={activeBookEntries}
+                currentUser={currentUser}
+                isAdminUser={isAdmin()}
+                externalModalOpen={showModal}
+                getShelfTarget={() => shelfRefs.current[activeBookRoommate.id] || null}
+                onBack={closeBook}
+                onAddMemory={() => { setModalKey((k) => k + 1); setShowModal(true); }}
+                onAddNote={(text, template) => handleAddBookNote(activeBookRoommate.id, text, template)}
+                onSaveMemory={handleSaveMemory}
+                onDeleteMemory={handleDelete}
+                onSaveNote={handleSaveBookNote}
+                onDeleteNote={handleDeleteBookNote}
+              />
+            )}
+          </>
         ) : (
           <DateGroupedWall
             memories={memories}
