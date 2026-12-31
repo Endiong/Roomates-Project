@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { TEXT_TEMPLATES } from '../data/templates';
+import { TEXT_TEMPLATES, PHOTO_FRAMES } from '../data/templates';
 import { optimizeCloudinaryUrl } from '../firebase/storage';
 import {
   getOnAccentColor,
@@ -132,6 +132,37 @@ function decorateNoteDom(cardEl, tpl) {
     pin.className = 'lw-note-pin';
     pin.style.background = tpl.pinColor;
     cardEl.append(pin);
+  }
+}
+
+function getPhotoFrame(frameId) {
+  return PHOTO_FRAMES.find((f) => f.id === frameId) || PHOTO_FRAMES[0];
+}
+
+function decoratePhotoDom(printEl, frame, slotIdx) {
+  if (frame.clipPath) printEl.style.clipPath = frame.clipPath;
+  if (frame.sprockets) {
+    ['left', 'right'].forEach((side) => {
+      const strip = document.createElement('div');
+      strip.className = `lw-sprockets ${side}`;
+      for (let k = 0; k < 5; k++) {
+        const hole = document.createElement('div');
+        hole.className = 'lw-sprocket-hole';
+        strip.append(hole);
+      }
+      printEl.append(strip);
+    });
+  } else if (frame.taped) {
+    ['tl', 'br'].forEach((pos) => {
+      const ct = document.createElement('div');
+      ct.className = `lw-corner-tape ${pos}`;
+      printEl.append(ct);
+    });
+  } else if (frame.id !== 'gallery' && !frame.clipPath) {
+    const tape = document.createElement('div');
+    tape.className = 'lw-tape';
+    tape.style.setProperty('--tape', TAPE_COLORS[slotIdx % 2]);
+    printEl.append(tape);
   }
 }
 
@@ -639,7 +670,7 @@ export function MemoryBookReader({
     const O = e.meta.open;
     const C = e.meta.cover;
     const mid = (b) => b.x + b.w / 2;
-    let H = Math.min(h * 1.05, (w * 0.94) / 0.74 / 1.5);
+    let H = Math.min(h * 0.89, (w * 0.92) / 0.74 / 1.5);
     let W = 1.5 * H;
     let oL = (w - W) / 2;
     if (isPhone()) {
@@ -647,7 +678,7 @@ export function MemoryBookReader({
       H = W / 1.5;
       oL = w / 2 - lerp(mid(O.leftPage), mid(O.rightPage), e.pan) * W;
     }
-    const oT = (h - H) / 2;
+    const oT = (h - H) / 2 - (isPhone() ? 0 : h * 0.012);
     const gx = O.leftPage.x + O.leftPage.w;
     const dx = (gx - 0.007 - C.closed.x) * W;
     const slide0 = w / 2 - (oL + dx + mid(C.closed) * W);
@@ -752,16 +783,16 @@ export function MemoryBookReader({
     const first = spread * PER + side * 2;
     const slice = list.slice(first, first + 2);
 
+    const mEl = document.createElement('div');
+    mEl.className = 'lw-month';
     if (side === 0) {
-      const mEl = document.createElement('div');
-      mEl.className = 'lw-month';
       const lead = list[spread * PER];
       if (lead) {
         const d = getEntryDate(lead);
         if (d && !isNaN(d.getTime()) && d.getTime() > 0) mEl.textContent = MONTHS[d.getMonth()];
       }
-      page.append(mEl);
     }
+    page.append(mEl);
 
     slice.forEach((entry, i) => {
       const slotIdx = side * 2 + i;
@@ -778,21 +809,19 @@ export function MemoryBookReader({
       dateSpan.textContent = d && !isNaN(d.getTime()) && d.getTime() > 0 ? `${DAYS[d.getDay()]} ${d.getDate()}` : '';
 
       if (isPhoto) {
+        const frame = getPhotoFrame(entry.frame);
         const print = document.createElement('div');
         const capText = (entry.caption || '').trim();
-        print.className = `lw-print${capText.length > 20 ? ' has-long-cap' : ''}`;
+        print.className = `lw-print lw-frame-${frame.id}${capText.length > 20 ? ' has-long-cap' : ''}`;
         print.style.setProperty('--tilt', `${TILTS[slotIdx % 4]}deg`);
-
-        const tape = document.createElement('div');
-        tape.className = 'lw-tape';
-        tape.style.setProperty('--tape', TAPE_COLORS[slotIdx % 2]);
+        decoratePhotoDom(print, frame, slotIdx);
 
         const img = document.createElement('img');
         img.src = optimizeCloudinaryUrl(entry.photoUrl, 900);
         img.alt = '';
         img.draggable = false;
         img.decoding = 'async';
-        print.append(tape, img);
+        print.append(img);
 
         const cap = document.createElement('div');
         cap.className = 'lw-cap';
@@ -1518,7 +1547,10 @@ export function MemoryBookReader({
 
         const to = { x: window.innerWidth / 2, y: window.innerHeight / 2 - (isPhoto ? 44 : 0) };
         const tilt = parseFloat(srcEl.style.getPropertyValue('--tilt')) || 0;
-        const padLeft = isPhoto ? parseFloat(getComputedStyle(srcEl).paddingLeft) * s : 0;
+        const cs = isPhoto ? getComputedStyle(srcEl) : null;
+        const padStr = isPhoto
+          ? `${parseFloat(cs.paddingTop) * s}px ${parseFloat(cs.paddingRight) * s}px ${parseFloat(cs.paddingBottom) * s}px ${parseFloat(cs.paddingLeft) * s}px`
+          : '';
 
         zoomRef.current = {
           entry,
@@ -1530,7 +1562,7 @@ export function MemoryBookReader({
           tilt,
           W,
           H,
-          padLeft,
+          padStr,
           closing: false,
           started: false,
         };
@@ -1565,7 +1597,7 @@ export function MemoryBookReader({
         height: `${z.H}px`,
         left: `${z.to.x - z.W / 2}px`,
         top: `${z.to.y - z.H / 2}px`,
-        padding: z.isPhoto ? `${z.padLeft}px` : '',
+        padding: z.isPhoto ? z.padStr : '',
         opacity: '1',
       });
       Object.assign(zNoteRef.current.style, {
@@ -1719,7 +1751,7 @@ export function MemoryBookReader({
       } catch (err) {
         if (!cancelled && e.mounted) {
           console.error('Failed to load book art:', err);
-          setArtError('Could not load diary art. Refresh and try again.');
+          setArtError('Could not load memory book art. Refresh and try again.');
           setLoadingArt(false);
         }
       }
@@ -2087,14 +2119,14 @@ export function MemoryBookReader({
       </div>
 
       {loadingArt && (
-        <div className="lw-loading-msg">opening {roommate.name.toLowerCase()}&apos;s diary…</div>
+        <div className="lw-loading-msg">opening {roommate.name.toLowerCase()}&apos;s memory book…</div>
       )}
       {artError && (
         <div className="lw-loading-msg">{artError}</div>
       )}
 
       {/* Exact rendered 20-frame shut book */}
-      <div ref={bookRef} className="lw-book" role="button" tabIndex={0} aria-label={`Open ${roommate.name}'s diary`}>
+      <div ref={bookRef} className="lw-book" role="button" tabIndex={0} aria-label={`Open ${roommate.name}'s memory book`}>
         <div ref={liftRef} className="lw-lift">
           <div ref={framesBoxRef} style={{ position: 'absolute', inset: 0 }} />
           <div ref={stampRef} className={`lw-stamp ${artColor}`} style={{ visibility: loadingArt ? 'hidden' : 'visible' }} />
@@ -2246,14 +2278,37 @@ export function MemoryBookReader({
       {/* Exact Little Wins zoom.js look-closer overlay */}
       {zoomState && (() => {
         const noteTpl = !zoomState.isPhoto ? getNoteTemplate(zoomState.entry.template) : null;
+        const photoFrame = zoomState.isPhoto ? getPhotoFrame(zoomState.entry.frame) : null;
         return (
         <div className="lw-zoom">
           <div ref={zDimRef} className="lw-z-dim" onClick={() => closeZoom(true)} />
           <div
             ref={zCardRef}
-            className={`lw-z-card${zoomState.isPhoto ? '' : ` is-text lw-tpl-${noteTpl.id}`}`}
-            style={!zoomState.isPhoto && noteTpl ? getNoteTemplateInlineStyle(noteTpl, true) : undefined}
+            className={`lw-z-card${zoomState.isPhoto ? ` lw-frame-${photoFrame.id}` : ` is-text lw-tpl-${noteTpl.id}`}`}
+            style={
+              !zoomState.isPhoto && noteTpl
+                ? getNoteTemplateInlineStyle(noteTpl, true)
+                : photoFrame?.clipPath
+                  ? { clipPath: photoFrame.clipPath }
+                  : undefined
+            }
           >
+            {zoomState.isPhoto && photoFrame?.sprockets && (
+              <>
+                <div className="lw-sprockets left">
+                  {[0, 1, 2, 3, 4].map((k) => <div key={k} className="lw-sprocket-hole" />)}
+                </div>
+                <div className="lw-sprockets right">
+                  {[0, 1, 2, 3, 4].map((k) => <div key={k} className="lw-sprocket-hole" />)}
+                </div>
+              </>
+            )}
+            {zoomState.isPhoto && photoFrame?.taped && (
+              <>
+                <div className="lw-corner-tape tl" />
+                <div className="lw-corner-tape br" />
+              </>
+            )}
             {!zoomState.isPhoto && noteTpl?.washiStrips && (
               <>
                 <div className="lw-note-washi top" style={{ backgroundColor: `${noteTpl.border}88` }} />
