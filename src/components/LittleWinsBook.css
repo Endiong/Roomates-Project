@@ -969,6 +969,8 @@
 
 .lw-flat > .lw-look {
   inset: auto;
+  right: 17.1%;
+  top: 13.8%;
   width: calc(var(--u) * 31);
   max-width: min(300px, 84vw);
   z-index: 8;
@@ -1008,6 +1010,12 @@
   align-items: baseline;
   gap: calc(var(--u) * 0.3) calc(var(--u) * 1.2);
   min-width: 0;
+}
+
+.lw-font-scroll {
+  max-height: max(120px, calc(var(--u) * 14));
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .lw-lopt {

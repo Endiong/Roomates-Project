@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { optimizeCloudinaryUrl } from '../firebase/storage';
 
-export default function ProfileEditModal({ roommate, currentData, onClose, onSave }) {
+export default function ProfileEditModal({ roommate, currentData, profileImg, uploadingPhoto, onUploadPhoto, onClose, onSave }) {
   const [formData, setFormData] = useState({
     finalNote: currentData?.finalNote || roommate.finalNote || '',
     quote: currentData?.quote || roommate.quote || '',
@@ -52,6 +53,59 @@ export default function ProfileEditModal({ roommate, currentData, onClose, onSav
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+
+            {/* Profile Picture Upload */}
+            {onUploadPhoto && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '1rem',
+                padding: '0.85rem',
+                borderRadius: '0.75rem',
+                background: 'var(--surface-container-low)',
+                border: '1px solid rgba(189,187,146,0.35)',
+              }}>
+                <div style={{
+                  width: '4.5rem',
+                  height: '4.5rem',
+                  borderRadius: '0.65rem',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                  background: 'var(--surface-variant)',
+                }}>
+                  {profileImg && (
+                    <img
+                      src={optimizeCloudinaryUrl(profileImg, 300)}
+                      alt={roommate.name}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  )}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--on-surface-variant)', margin: '0 0 0.35rem' }}>
+                    Profile Picture
+                  </p>
+                  <label style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    padding: '0.45rem 0.95rem',
+                    borderRadius: '999px',
+                    background: 'var(--primary)',
+                    color: 'white',
+                    fontFamily: 'var(--font-headline)',
+                    fontWeight: 700,
+                    fontSize: '0.8rem',
+                    cursor: uploadingPhoto ? 'wait' : 'pointer',
+                    opacity: uploadingPhoto ? 0.7 : 1,
+                  }}>
+                    <span className="material-symbols-outlined" style={{ fontSize: '0.95rem' }}>add_a_photo</span>
+                    {uploadingPhoto ? 'Uploading...' : 'Change Photo'}
+                    <input type="file" accept="image/*" onChange={onUploadPhoto} disabled={uploadingPhoto} style={{ display: 'none' }} />
+                  </label>
+                </div>
+              </div>
+            )}
 
             <div>
               <label style={{ display: 'block', fontFamily: 'var(--font-label)', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--on-surface-variant)', marginBottom: '0.4rem' }}>Your Room Vibe</label>

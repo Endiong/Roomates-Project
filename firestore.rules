@@ -308,7 +308,8 @@ service cloud.firestore {
     }
 
     // Memories: provisioned roommates can read visible memories (and their own);
-    // admins can read all memories including hidden ones.
+    // only non-admin roommates may create memories for themselves;
+    // admins can read, update, and delete all memories for moderation.
     match /memories/{memoryId} {
       allow read: if isRoommate() && (
         resource.data.visible == true ||
@@ -317,7 +318,8 @@ service cloud.firestore {
       );
       allow create: if isRoommate() &&
         isValidMemory(request.resource.data) &&
-        (isDocAuthor(request.resource.data) || isAdmin()) &&
+        isDocAuthor(request.resource.data) &&
+        !isAdmin() &&
         request.resource.data.visible == true &&
         isRecent(request.resource.data.createdAt);
       allow update: if isRoommate() &&

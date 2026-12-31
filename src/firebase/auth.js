@@ -6,6 +6,8 @@ import {
   signInWithEmailAndPassword,
   signOut,
   updatePassword,
+  reauthenticateWithCredential,
+  EmailAuthProvider,
   onAuthStateChanged,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
@@ -74,12 +76,38 @@ export async function logoutUser() {
   await signOut(auth);
 }
 
-// Update the currently signed-in user's own PIN
-export async function updateOwnPin(newPin) {
-  if (!auth.currentUser) {
-    throw new Error('You must be signed in to update your PIN.');
+// Update the currently signed-in user's own PIN (re-authenticates first so it never fails with requires-recent-login)
+export async function updateOwnPin(currentPin, newPin) {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('You must be signed in to change your PIN.');
   }
-  await updatePassword(auth.currentUser, pinToAuthPassword(newPin));
+  if (!/^\d{4,8}$/.test(currentPin)) {
+    throw new Error('Enter your current PIN (4–8 digits).');
+  }
+  if (!/^\d{4,8}$/.test(newPin)) {
+    throw new Error('Your new PIN must be 4–8 digits.');
+  }
+  if (currentPin === newPin) {
+    throw new Error('Choose a new PIN that is different from your current one.');
+  }
+
+  try {
+    const cred = EmailAuthProvider.credential(user.email, pinToAuthPassword(currentPin));
+    await reauthenticateWithCredential(user, cred);
+    await updatePassword(user, pinToAuthPassword(newPin));
+  } catch (err) {
+    if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password') {
+      throw new Error('Your current PIN is incorrect.');
+    }
+    if (err.code === 'auth/too-many-requests') {
+      throw new Error('Too many attempts. Please wait a minute and try again.');
+    }
+    if (err.code === 'auth/network-request-failed') {
+      throw new Error('Network error. Check your internet connection and try again.');
+    }
+    throw err;
+  }
 }
 
 // Subscribe to Firebase Auth state changes

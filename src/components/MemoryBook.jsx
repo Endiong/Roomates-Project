@@ -17,6 +17,19 @@ export const BOOK_FONT_OPTIONS = [
   { id: 'Caveat', label: 'caveat', css: "'Caveat', cursive" },
   { id: 'Dancing Script', label: 'dancing', css: "'Dancing Script', cursive" },
   { id: 'Shadows Into Light', label: 'shadows', css: "'Shadows Into Light', cursive" },
+  { id: 'Patrick Hand', label: 'patrick hand', css: "'Patrick Hand', cursive" },
+  { id: 'Indie Flower', label: 'indie flower', css: "'Indie Flower', cursive" },
+  { id: 'Kalam', label: 'kalam', css: "'Kalam', cursive" },
+  { id: 'Architects Daughter', label: 'architect', css: "'Architects Daughter', cursive" },
+  { id: 'Permanent Marker', label: 'marker', css: "'Permanent Marker', cursive" },
+  { id: 'Gloria Hallelujah', label: 'gloria', css: "'Gloria Hallelujah', cursive" },
+  { id: 'Amatic SC', label: 'amatic', css: "'Amatic SC', cursive" },
+  { id: 'Pacifico', label: 'pacifico', css: "'Pacifico', cursive" },
+  { id: 'Handlee', label: 'handlee', css: "'Handlee', cursive" },
+  { id: 'Special Elite', label: 'typewriter', css: "'Special Elite', cursive" },
+  { id: 'Homemade Apple', label: 'apple script', css: "'Homemade Apple', cursive" },
+  { id: 'Reenie Beanie', label: 'reenie', css: "'Reenie Beanie', cursive" },
+  { id: 'Covered By Your Grace', label: 'grace', css: "'Covered By Your Grace', cursive" },
 ];
 
 export function resolveBookFontCss(fontId) {
@@ -578,8 +591,8 @@ export function MemoryBookReader({
   const bookFontCss = resolveBookFontCss(bookFont);
 
   const isBookOwner = currentUser?.roommateId === roommate.id;
-  const canAddMemory = isBookOwner || isAdminUser;
-  const canWriteNote = !!currentUser && !isBookOwner;
+  const canAddMemory = isBookOwner && !isAdminUser;
+  const canWriteNote = !!currentUser && !isBookOwner && !isAdminUser;
 
   const sortedEntries = useMemo(
     () => [...entries].sort((a, b) => getEntryDate(a).getTime() - getEntryDate(b).getTime()),
@@ -2184,8 +2197,16 @@ export function MemoryBookReader({
           </div>
         </div>
 
-        {showLook && (
-          <div ref={lookRef} className="lw-look">
+        {showLook && (() => {
+          const R = engRef.current.meta?.open?.rightPage;
+          const lookPos = R
+            ? {
+                right: `${((1 - R.x - R.w) * 100 + 1.6).toFixed(2)}%`,
+                top: `${(R.y * 100 + 7).toFixed(2)}%`,
+              }
+            : { right: '17.1%', top: '13.8%' };
+          return (
+          <div ref={lookRef} className="lw-look" style={lookPos}>
             <div className="lw-lrow">
               <span className="lw-llabel">pages</span>
               <div className="lw-lvals">
@@ -2205,7 +2226,7 @@ export function MemoryBookReader({
             {isAdminUser && (
               <div className="lw-lrow sect">
                 <span className="lw-llabel">writing</span>
-                <div className="lw-lvals">
+                <div className="lw-lvals lw-font-scroll">
                   {BOOK_FONT_OPTIONS.map((f) => (
                     <button
                       key={f.id}
@@ -2255,7 +2276,8 @@ export function MemoryBookReader({
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Subtle bottom page turn controls */}

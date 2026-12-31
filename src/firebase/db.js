@@ -121,6 +121,18 @@ export async function updateUserDoc(userId, data) {
   });
 }
 
+export async function createUserDoc(nickname, { displayNickname, role }) {
+  const id = nickname.toLowerCase().trim();
+  return setDoc(doc(db, 'users', id), {
+    roommateId: id,
+    nickname: id,
+    displayNickname: displayNickname.trim(),
+    role: role === 'admin' ? 'admin' : 'user',
+    createdAt: new Date().toISOString(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
 // ─── PROFILE NOTES (Peer Notes) ────────────────────────────────────
 
 export async function addProfileNote(roommateId, { author, authorNickname, text, template }) {

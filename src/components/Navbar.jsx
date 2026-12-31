@@ -1,12 +1,16 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
+import ChangePinModal from './ChangePinModal';
+import SettingsModal from './SettingsModal';
 
 
 export default function Navbar() {
   const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showChangePin, setShowChangePin] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const { currentUser, logout, isAdmin } = useAuth();
 
@@ -19,17 +23,13 @@ export default function Navbar() {
   useEffect(() => { setOpen(false); }, [location]);
 
   const links = [
-    { to: '/', label: 'Home', icon: 'home' },
-    { to: '/roommates', label: 'Roomies', icon: 'group' },
     { to: '/memories', label: 'Memories', icon: 'photo_library' },
-    { to: '/games', label: 'Games', icon: 'sports_esports' },
+    { to: '/roommates', label: 'Roomies', icon: 'group' },
+    ...(!isAdmin() ? [{ to: '/games', label: 'Games', icon: 'sports_esports' }] : []),
     ...(isAdmin() ? [{ to: '/admin', label: 'Admin', icon: 'admin_panel_settings' }] : []),
   ];
 
-  const isActive = (path) => {
-    if (path === '/') return location.pathname === '/';
-    return location.pathname.startsWith(path);
-  };
+  const isActive = (path) => location.pathname.startsWith(path);
 
   return (
     <>
@@ -60,7 +60,7 @@ export default function Navbar() {
         }}>
 
           {/* Brand */}
-          <Link to="/" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
+          <Link to={currentUser ? '/memories' : '/login'} style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
             <span style={{
               fontFamily: "'Plus Jakarta Sans', sans-serif",
               fontSize: '1.3rem',
@@ -170,6 +170,25 @@ export default function Navbar() {
                   }} className="user-nickname-label">{currentUser.nickname}</span>
                 </Link>
                 <button
+                  onClick={() => setShowSettings(true)}
+                  title="Settings"
+                  aria-label="Settings"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: 'var(--on-surface-variant)',
+                    padding: '0.3rem',
+                    borderRadius: '50%',
+                    display: 'flex',
+                    transition: 'all 0.2s',
+                  }}
+                  onMouseEnter={e => { e.currentTarget.style.color = 'var(--primary)'; e.currentTarget.style.background = 'var(--surface-container)'; }}
+                  onMouseLeave={e => { e.currentTarget.style.color = 'var(--on-surface-variant)'; e.currentTarget.style.background = 'none'; }}
+                >
+                  <span className="material-symbols-outlined" style={{ fontSize: '1.1rem' }}>settings</span>
+                </button>
+                <button
                   onClick={logout}
                   title="Sign out"
                   style={{
@@ -251,19 +270,34 @@ export default function Navbar() {
             ))}
             <div style={{ borderTop: '1px solid rgba(189,187,146,0.3)', marginTop: '0.5rem', paddingTop: '0.5rem' }}>
               {currentUser ? (
-                <button
-                  onClick={logout}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: '0.65rem',
-                    padding: '0.65rem 0.875rem', width: '100%',
-                    background: 'none', border: 'none', cursor: 'pointer',
-                    fontFamily: 'var(--font-headline)', fontWeight: 600, fontSize: '0.95rem',
-                    color: 'var(--on-surface-variant)', borderRadius: 'var(--radius)',
-                  }}
-                >
-                  <span className="material-symbols-outlined">logout</span>
-                  Sign Out ({currentUser.nickname})
-                </button>
+                <>
+                  <button
+                    onClick={() => { setOpen(false); setShowSettings(true); }}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '0.65rem',
+                      padding: '0.65rem 0.875rem', width: '100%',
+                      background: 'none', border: 'none', cursor: 'pointer',
+                      fontFamily: 'var(--font-headline)', fontWeight: 600, fontSize: '0.95rem',
+                      color: 'var(--on-surface-variant)', borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    <span className="material-symbols-outlined">settings</span>
+                    Settings
+                  </button>
+                  <button
+                    onClick={logout}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: '0.65rem',
+                      padding: '0.65rem 0.875rem', width: '100%',
+                      background: 'none', border: 'none', cursor: 'pointer',
+                      fontFamily: 'var(--font-headline)', fontWeight: 600, fontSize: '0.95rem',
+                      color: 'var(--on-surface-variant)', borderRadius: 'var(--radius)',
+                    }}
+                  >
+                    <span className="material-symbols-outlined">logout</span>
+                    Sign Out ({currentUser.nickname})
+                  </button>
+                </>
               ) : (
                 <Link
                   to="/login"
@@ -282,6 +316,25 @@ export default function Navbar() {
           </nav>
         </div>
       )}
+
+      <AnimatePresence>
+        {currentUser && showSettings && (
+          <SettingsModal
+            user={currentUser}
+            onClose={() => setShowSettings(false)}
+            onOpenChangePin={() => {
+              setShowSettings(false);
+              setShowChangePin(true);
+            }}
+          />
+        )}
+        {currentUser && showChangePin && (
+          <ChangePinModal
+            nickname={currentUser.nickname}
+            onClose={() => setShowChangePin(false)}
+          />
+        )}
+      </AnimatePresence>
 
       <style>{`
         @media (max-width: 768px) {

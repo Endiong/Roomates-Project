@@ -4,7 +4,6 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import Navbar from './components/Navbar';
 import SiteBanner from './components/SiteBanner';
 import Footer from './components/Footer';
-import Landing from './pages/Landing';
 import Roommates from './pages/Roommates';
 import Profile from './pages/Profile';
 import Memories from './pages/Memories';
@@ -21,6 +20,17 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
+function RoommateOnlyRoute({ children }) {
+  const { currentUser, isAdmin } = useAuth();
+  if (!currentUser) {
+    return <Navigate to="/login" replace />;
+  }
+  if (isAdmin()) {
+    return <Navigate to="/admin" replace />;
+  }
+  return children;
+}
+
 function AppRoutes() {
   const { currentUser } = useAuth();
   return (
@@ -31,13 +41,13 @@ function AppRoutes() {
         <AnimatePresence mode="wait">
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route path="/" element={<ProtectedRoute><Landing /></ProtectedRoute>} />
+            <Route path="/" element={<Navigate to={currentUser ? '/memories' : '/login'} replace />} />
             <Route path="/roommates" element={<ProtectedRoute><Roommates /></ProtectedRoute>} />
             <Route path="/profile/:id" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
             <Route path="/memories" element={<ProtectedRoute><Memories /></ProtectedRoute>} />
-            <Route path="/games" element={<ProtectedRoute><Games /></ProtectedRoute>} />
+            <Route path="/games" element={<RoommateOnlyRoute><Games /></RoommateOnlyRoute>} />
             <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
-            <Route path="*" element={<Navigate to={currentUser ? '/' : '/login'} replace />} />
+            <Route path="*" element={<Navigate to={currentUser ? '/memories' : '/login'} replace />} />
           </Routes>
         </AnimatePresence>
       </main>

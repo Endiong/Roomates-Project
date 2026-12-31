@@ -8,6 +8,7 @@
  *
  * Usage:
  *   node seed-users.mjs
+ *   node seed-users.mjs --add <nickname> "<Display Name>" [user|admin]
  *   (You will be prompted for PINs; leave blank to keep an existing user's PIN.)
  *
  * Optional env overrides (never commit real PINs):
@@ -109,10 +110,24 @@ async function upsertAuthUser(rl, user) {
 
 async function seed() {
   const rl = createInterface({ input, output });
+  const args = process.argv.slice(2);
+  let targetUsers = users;
+
+  if (args[0] === '--add') {
+    const rawNick = (args[1] || '').toLowerCase().trim();
+    const display = (args[2] || rawNick).trim();
+    const role = args[3] === 'admin' ? 'admin' : 'user';
+    if (!rawNick || !/^[a-z0-9_-]{1,40}$/.test(rawNick)) {
+      rl.close();
+      throw new Error('Usage: node seed-users.mjs --add <nickname> "<Display Name>" [user|admin]');
+    }
+    targetUsers = [{ roommateId: rawNick, nickname: rawNick, displayNickname: display, role }];
+  }
+
   console.log('\n🌱  Syncing Clockk It! accounts into Firebase Auth + Firestore...\n');
 
   try {
-    for (const user of users) {
+    for (const user of targetUsers) {
       const pinStatus = await upsertAuthUser(rl, user);
 
       const ref = db.collection('users').doc(user.nickname);

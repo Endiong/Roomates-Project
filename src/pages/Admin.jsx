@@ -7,15 +7,22 @@ import { useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import { roommates, roommateThemes } from '../data/roommates';
-import { uploadPhoto, optimizeCloudinaryUrl } from '../firebase/storage';
+import { optimizeCloudinaryUrl } from '../firebase/storage';
 import { toYmd } from '../utils/colorAndDate';
+import {
+  shouldSkipDeleteConfirm,
+  setSkipDeleteConfirm,
+  resetAllDialogs,
+  getSavedBookRule,
+  resetBookRule,
+} from '../utils/dialogPrefs';
 import { BOOK_FONT_OPTIONS } from '../components/MemoryBook';
+import ChangePinModal from '../components/ChangePinModal';
 import {
   getAllMemoriesAdmin,
   getAllUsers,
   getAllProfileNotes,
   getAllProfiles,
-  addMemory,
   updateMemory,
   setMemoryVisible,
   deleteMemory,
@@ -23,6 +30,7 @@ import {
   deleteProfileNote,
   setProfile,
   updateUserDoc,
+  createUserDoc,
   setBanner,
   setBookFont,
   getSiteConfig,
@@ -33,7 +41,7 @@ const fadeUp = {
   show: { opacity: 1, y: 0, transition: { duration: 0.35 } },
 };
 
-const TABS = ['Overview', 'Memories', 'Profiles', 'Profile Notes', 'Users', 'Banner'];
+const TABS = ['Overview', 'Memories', 'Profiles', 'Profile Notes', 'Users', 'Banner', 'Settings'];
 const BG_PATTERN_OPTIONS = ['dots', 'stars', 'hearts', 'sparkles', 'cross', 'dash', 'diamond', 'moon'];
 
 const inputCss = {
@@ -86,17 +94,6 @@ export default function Admin() {
   const [editMem, setEditMem] = useState(null);
   const [memForm, setMemForm] = useState({ caption: '', text: '', takenAt: '', authorNickname: '', visible: true });
 
-  // Memory Create Modal
-  const [showAddMem, setShowAddMem] = useState(false);
-  const [newMem, setNewMem] = useState({
-    type: 'photo',
-    file: null,
-    preview: '',
-    caption: '',
-    text: '',
-    authorNickname: roommates[0]?.id || 'divine',
-  });
-
   // Note Edit Modal
   const [editNote, setEditNote] = useState(null);
   const [noteEditText, setNoteEditText] = useState('');
@@ -105,15 +102,25 @@ export default function Admin() {
   const [selectedProfileId, setSelectedProfileId] = useState(roommates[0]?.id || 'divine');
   const [profileForm, setProfileForm] = useState({});
 
-  // User Edit / PIN Modal
+  // User Edit / Create / PIN Modal
   const [editUser, setEditUser] = useState(null);
   const [userForm, setUserForm] = useState({ displayNickname: '', role: 'user' });
   const [pinTarget, setPinTarget] = useState(null);
+  const [showAddUser, setShowAddUser] = useState(false);
+  const [newUserForm, setNewUserForm] = useState({ nickname: '', displayNickname: '', role: 'user' });
+  const [createdUserCmd, setCreatedUserCmd] = useState('');
+
+  // Custom Delete Confirmation Modal (with "Don't ask again")
+  const [deleteTarget, setDeleteTarget] = useState(null); // { kind: 'memory' | 'note', id, label }
+  const [dontAskDelete, setDontAskDelete] = useState(false);
+  const [skipDeletePref, setSkipDeletePref] = useState(() => shouldSkipDeleteConfirm());
+  const [bookRulePref, setBookRulePref] = useState(() => getSavedBookRule());
+  const [showChangePin, setShowChangePin] = useState(false);
 
   // Guard — redirect if not admin
   useEffect(() => {
     if (!currentUser) { navigate('/login'); return; }
-    if (!isAdmin()) { navigate('/'); return; }
+    if (!isAdmin()) { navigate('/memories'); return; }
   }, [currentUser]);
 
   // Load all data
@@ -212,47 +219,6 @@ export default function Admin() {
     setSaving(false);
   }
 
-  async function handleAddMemoryAdmin() {
-    if (newMem.type === 'photo' && !newMem.file) {
-      showToast('Choose a photo first.', 'error');
-      return;
-    }
-    if (newMem.type === 'text' && !newMem.text.trim()) {
-      showToast('Write a note first.', 'error');
-      return;
-    }
-    setSaving(true);
-    try {
-      const target = roommates.find((r) => r.id === newMem.authorNickname);
-      const basePayload = {
-        type: newMem.type,
-        caption: newMem.caption.trim(),
-        author: target?.name || newMem.authorNickname,
-        authorNickname: newMem.authorNickname,
-        visible: true,
-        takenAt: toYmd(new Date()),
-        rotation: Math.floor(Math.random() * 5) - 2,
-      };
-      if (newMem.type === 'photo') {
-        const photoUrl = await uploadPhoto(newMem.file);
-        await addMemory({ ...basePayload, photoUrl, frame: 'polaroid' });
-      } else {
-        await addMemory({ ...basePayload, text: newMem.text.trim(), template: 'sticky' });
-      }
-      const fresh = await getAllMemoriesAdmin();
-      setMemories(fresh);
-      setShowAddMem(false);
-      setNewMem({
-        type: 'photo', file: null, preview: '', caption: '', text: '',
-        authorNickname: roommates[0]?.id || 'divine',
-      });
-      showToast('Memory added');
-    } catch (e) {
-      showToast('Failed to add memory: ' + e.message, 'error');
-    }
-    setSaving(false);
-  }
-
   async function toggleVisible(mem) {
     const newVal = mem.visible === false;
     try {
@@ -264,11 +230,31 @@ export default function Admin() {
     }
   }
 
-  async function handleDelete(mem) {
-    if (!confirm(`Delete "${mem.caption || 'this memory'}" permanently?`)) return;
-    await deleteMemory(mem.id);
-    setMemories((prev) => prev.filter((m) => m.id !== mem.id));
-    showToast('Memory deleted permanently.', 'error');
+  async function executeDelete(target) {
+    if (!target) return;
+    try {
+      if (target.kind === 'memory') {
+        await deleteMemory(target.id);
+        setMemories((prev) => prev.filter((m) => m.id !== target.id));
+        showToast('Memory deleted permanently.', 'error');
+      } else if (target.kind === 'note') {
+        await deleteProfileNote(target.id);
+        setProfileNotes((prev) => prev.filter((n) => n.id !== target.id));
+        showToast('Note deleted.', 'error');
+      }
+    } catch (e) {
+      showToast('Delete failed: ' + e.message, 'error');
+    }
+  }
+
+  function handleDelete(mem) {
+    const target = { kind: 'memory', id: mem.id, label: mem.caption || mem.text?.substring(0, 48) || 'this memory' };
+    if (shouldSkipDeleteConfirm()) {
+      executeDelete(target);
+      return;
+    }
+    setDontAskDelete(false);
+    setDeleteTarget(target);
   }
 
   // ── Profile Note actions
@@ -287,11 +273,26 @@ export default function Admin() {
     setSaving(false);
   }
 
-  async function handleDeleteNote(noteId) {
-    if (!confirm('Delete this note permanently?')) return;
-    await deleteProfileNote(noteId);
-    setProfileNotes((prev) => prev.filter((n) => n.id !== noteId));
-    showToast('Note deleted.', 'error');
+  function handleDeleteNote(noteId) {
+    const note = profileNotes.find((n) => n.id === noteId);
+    const target = { kind: 'note', id: noteId, label: note?.text?.substring(0, 48) || 'this note' };
+    if (shouldSkipDeleteConfirm()) {
+      executeDelete(target);
+      return;
+    }
+    setDontAskDelete(false);
+    setDeleteTarget(target);
+  }
+
+  async function confirmDeleteAction() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    if (dontAskDelete) {
+      setSkipDeleteConfirm(true);
+      setSkipDeletePref(true);
+    }
+    setDeleteTarget(null);
+    await executeDelete(target);
   }
 
   // ── Profile Editor actions
@@ -342,6 +343,48 @@ export default function Admin() {
       showToast('Failed to update user: ' + e.message, 'error');
     }
     setSaving(false);
+  }
+
+  async function handleCreateUser() {
+    const slug = newUserForm.nickname.toLowerCase().trim();
+    const display = newUserForm.displayNickname.trim();
+    if (!slug || !/^[a-z0-9_-]{1,40}$/.test(slug)) {
+      showToast('Use lowercase letters, numbers, - or _ for nickname.', 'error');
+      return;
+    }
+    if (!display) {
+      showToast('Enter a display name.', 'error');
+      return;
+    }
+    if (users.some((u) => u.id === slug || u.nickname === slug)) {
+      showToast('That nickname already exists.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      await createUserDoc(slug, { displayNickname: display, role: newUserForm.role });
+      const fresh = await getAllUsers();
+      setUsers(fresh);
+      const safeDisplay = display.replace(/"/g, '\\"');
+      setCreatedUserCmd(`node seed-users.mjs --add ${slug} "${safeDisplay}" ${newUserForm.role}`);
+      showToast(`${display} added to Firestore!`);
+    } catch (e) {
+      showToast('Failed to add user: ' + e.message, 'error');
+    }
+    setSaving(false);
+  }
+
+  function handleResetAllDialogs() {
+    resetAllDialogs();
+    setSkipDeletePref(false);
+    showToast('Confirmation dialogs restored');
+  }
+
+  function handleToggleSkipDelete() {
+    const next = !skipDeletePref;
+    setSkipDeleteConfirm(next);
+    setSkipDeletePref(next);
+    showToast(next ? 'Delete confirmation skipped on this device' : 'Delete confirmation turned back on');
   }
 
   // ── Banner actions
@@ -468,6 +511,7 @@ export default function Admin() {
                       { label: 'Edit Notes', tab: 'Profile Notes', icon: 'sticky_note_2' },
                       { label: 'Manage Users', tab: 'Users', icon: 'group' },
                       { label: 'Banner & Font', tab: 'Banner', icon: 'campaign' },
+                      { label: 'Settings', tab: 'Settings', icon: 'settings' },
                     ].map((a) => (
                       <button key={a.label} onClick={() => setActiveTab(a.tab)} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.6rem 1.1rem', background: 'var(--background)', border: '1.5px solid rgba(189,187,146,0.4)', borderRadius: 'var(--radius-full)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.84rem', color: 'var(--on-surface)', cursor: 'pointer' }}>
                         <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>{a.icon}</span>
@@ -500,13 +544,6 @@ export default function Admin() {
                       <option value="visible">Visible only</option>
                       <option value="hidden">Hidden only</option>
                     </select>
-                    <button
-                      onClick={() => setShowAddMem(true)}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 1rem', borderRadius: '999px', border: 'none', background: accent, color: 'white', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
-                    >
-                      <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>add_a_photo</span>
-                      Add Memory
-                    </button>
                   </div>
                 </div>
 
@@ -727,9 +764,23 @@ export default function Admin() {
             {/* ── USERS TAB ── */}
             {activeTab === 'Users' && (
               <motion.div initial="hidden" animate="show" variants={fadeUp}>
-                <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', color: 'var(--on-surface)', marginBottom: '1rem' }}>
-                  User Accounts ({users.length})
-                </h2>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.65rem' }}>
+                  <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', color: 'var(--on-surface)', margin: 0 }}>
+                    User Accounts ({users.length})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewUserForm({ nickname: '', displayNickname: '', role: 'user' });
+                      setCreatedUserCmd('');
+                      setShowAddUser(true);
+                    }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.48rem 1rem', borderRadius: '999px', border: 'none', background: accent, color: 'white', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+                  >
+                    <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>person_add</span>
+                    Add New User
+                  </button>
+                </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                   {users.map((user) => (
@@ -845,6 +896,116 @@ export default function Admin() {
                 </div>
               </motion.div>
             )}
+
+            {/* ── SETTINGS TAB ── */}
+            {activeTab === 'Settings' && (
+              <motion.div
+                initial="hidden"
+                animate="show"
+                variants={fadeUp}
+                style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem', width: '100%', maxWidth: '48rem', margin: '0 auto' }}
+              >
+                <div style={{ textAlign: 'center', marginBottom: '0.25rem' }}>
+                  <h2 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.3rem', color: 'var(--on-surface)', margin: 0 }}>
+                    Admin Settings
+                  </h2>
+                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.84rem', color: 'var(--on-surface-variant)', margin: '0.25rem 0 0' }}>
+                    Manage your login PIN, confirmation prompts, and local Memory Book defaults.
+                  </p>
+                </div>
+
+                {/* Account / PIN */}
+                <div style={{ background: 'var(--surface-container)', padding: '1.35rem 1.5rem', borderRadius: '0.9rem', border: '1px solid rgba(189,187,146,0.28)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flex: '1 1 220px', minWidth: 0 }}>
+                    <div style={{ width: '2.5rem', height: '2.5rem', borderRadius: '0.65rem', background: `${accent}18`, color: accent, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <span className="material-symbols-outlined" style={{ fontSize: '1.25rem' }}>lock_reset</span>
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.98rem', color: 'var(--on-surface)', margin: 0 }}>
+                        Password / PIN
+                      </p>
+                      <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.8rem', color: 'var(--on-surface-variant)', margin: '0.2rem 0 0', lineHeight: 1.4 }}>
+                        Update your <strong>{currentUser?.nickname}</strong> login PIN securely via Firebase Auth.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowChangePin(true)}
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', minWidth: '10rem', padding: '0.58rem 1.15rem', borderRadius: '999px', border: 'none', background: accent, color: 'white', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.84rem', cursor: 'pointer', flexShrink: 0 }}
+                  >
+                    <span className="material-symbols-outlined" style={{ fontSize: '1rem' }}>lock_reset</span>
+                    Change My PIN
+                  </button>
+                </div>
+
+                {/* Confirmation Dialogs */}
+                <div style={{ background: 'var(--surface-container)', padding: '1.35rem 1.5rem', borderRadius: '0.9rem', border: '1px solid rgba(189,187,146,0.28)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flex: '1 1 220px', minWidth: 0 }}>
+                      <div style={{ width: '2.5rem', height: '2.5rem', borderRadius: '0.65rem', background: skipDeletePref ? 'rgba(190,45,6,0.1)' : `${accent}18`, color: skipDeletePref ? '#be2d06' : accent, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <span className="material-symbols-outlined" style={{ fontSize: '1.25rem' }}>delete</span>
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.98rem', color: 'var(--on-surface)', margin: 0 }}>
+                          Delete Confirmation Dialog
+                        </p>
+                        <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.8rem', color: 'var(--on-surface-variant)', margin: '0.2rem 0 0', lineHeight: 1.4 }}>
+                          {skipDeletePref
+                            ? 'Skipped — clicking Delete removes memories and notes immediately on this device.'
+                            : 'Active — asks to confirm before deleting memories or notes.'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleSkipDelete}
+                      style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '10rem', padding: '0.54rem 1.1rem', borderRadius: '999px', border: `1.5px solid ${skipDeletePref ? accent : 'rgba(189,187,146,0.55)'}`, background: skipDeletePref ? `${accent}18` : 'var(--background)', color: skipDeletePref ? accent : 'var(--on-surface)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', flexShrink: 0 }}
+                    >
+                      {skipDeletePref ? 'Ask Again' : 'Skip Prompt'}
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', paddingTop: '0.95rem', borderTop: '1px dashed rgba(189,187,146,0.45)' }}>
+                    <span style={{ fontFamily: 'var(--font-label)', fontSize: '0.8rem', color: 'var(--on-surface-variant)', flex: '1 1 220px', lineHeight: 1.4 }}>
+                      Restore every dismissed dialog and prompt on this device.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleResetAllDialogs}
+                      style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', minWidth: '10rem', padding: '0.52rem 1.05rem', borderRadius: '999px', border: '1.5px solid rgba(189,187,146,0.55)', background: 'var(--background)', color: 'var(--on-surface)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', flexShrink: 0 }}
+                    >
+                      <span className="material-symbols-outlined" style={{ fontSize: '0.95rem' }}>refresh</span>
+                      Reset All Dialogs
+                    </button>
+                  </div>
+                </div>
+
+                {/* Book Page Ruling */}
+                <div style={{ background: 'var(--surface-container)', padding: '1.35rem 1.5rem', borderRadius: '0.9rem', border: '1px solid rgba(189,187,146,0.28)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem', flex: '1 1 220px', minWidth: 0 }}>
+                    <div style={{ width: '2.5rem', height: '2.5rem', borderRadius: '0.65rem', background: `${accent}18`, color: accent, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <span className="material-symbols-outlined" style={{ fontSize: '1.25rem' }}>menu_book</span>
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <p style={{ fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.98rem', color: 'var(--on-surface)', margin: 0 }}>
+                        Book Page Ruling
+                      </p>
+                      <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.8rem', color: 'var(--on-surface-variant)', margin: '0.2rem 0 0', lineHeight: 1.4 }}>
+                        Saved on this device: <strong>{bookRulePref}</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { resetBookRule(); setBookRulePref('dots'); showToast('Book ruling reset to dots'); }}
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: '10rem', padding: '0.52rem 1.05rem', borderRadius: '999px', border: '1.5px solid rgba(189,187,146,0.55)', background: 'var(--background)', color: 'var(--on-surface)', fontFamily: 'var(--font-headline)', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer', flexShrink: 0 }}
+                  >
+                    Reset to dots
+                  </button>
+                </div>
+              </motion.div>
+            )}
           </>
         )}
       </div>
@@ -876,47 +1037,6 @@ export default function Admin() {
               <div style={{ display: 'flex', gap: '0.6rem' }}>
                 <button onClick={() => setEditMem(null)} style={{ flex: 1, padding: '0.65rem', border: '1.5px solid rgba(189,187,146,0.4)', borderRadius: '999px', background: 'transparent', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
                 <button onClick={saveMemoryEdit} disabled={saving} style={{ flex: 1, padding: '0.65rem', border: 'none', borderRadius: '999px', background: accent, color: 'white', fontWeight: 700, cursor: 'pointer' }}>{saving ? 'Saving...' : 'Save'}</button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-
-        {showAddMem && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={(e) => { if (e.target === e.currentTarget) setShowAddMem(false); }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
-            <motion.div initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }} style={{ background: 'var(--surface-container)', padding: '1.75rem', borderRadius: '1rem', width: '100%', maxWidth: '28rem', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', margin: 0 }}>Add Memory to Any Book</h3>
-              <div>
-                <label style={labelCss}>Which Roommate&apos;s Book?</label>
-                <select value={newMem.authorNickname} onChange={(e) => setNewMem({ ...newMem, authorNickname: e.target.value })} style={inputCss}>
-                  {roommates.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </select>
-              </div>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                {['photo', 'text'].map((t) => (
-                  <button key={t} onClick={() => setNewMem({ ...newMem, type: t })} style={{ flex: 1, padding: '0.5rem', borderRadius: '0.5rem', border: `2px solid ${newMem.type === t ? accent : 'rgba(189,187,146,0.4)'}`, background: newMem.type === t ? `${accent}18` : 'transparent', fontWeight: 700, cursor: 'pointer' }}>
-                    {t === 'photo' ? 'Photo' : 'Text Note'}
-                  </button>
-                ))}
-              </div>
-              {newMem.type === 'photo' ? (
-                <div>
-                  <input type="file" accept="image/*" onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    setNewMem((prev) => ({ ...prev, file: f, preview: URL.createObjectURL(f) }));
-                  }} />
-                  {newMem.preview && <img src={newMem.preview} alt="" style={{ maxHeight: '140px', marginTop: '0.5rem', borderRadius: '0.4rem' }} />}
-                </div>
-              ) : (
-                <textarea rows={4} placeholder="Write memory text..." value={newMem.text} onChange={(e) => setNewMem({ ...newMem, text: e.target.value })} style={{ ...inputCss, resize: 'vertical' }} />
-              )}
-              <div>
-                <label style={labelCss}>Caption (optional)</label>
-                <input type="text" value={newMem.caption} onChange={(e) => setNewMem({ ...newMem, caption: e.target.value })} style={inputCss} />
-              </div>
-              <div style={{ display: 'flex', gap: '0.6rem' }}>
-                <button onClick={() => setShowAddMem(false)} style={{ flex: 1, padding: '0.65rem', border: '1.5px solid rgba(189,187,146,0.4)', borderRadius: '999px', background: 'transparent', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
-                <button onClick={handleAddMemoryAdmin} disabled={saving} style={{ flex: 1, padding: '0.65rem', border: 'none', borderRadius: '999px', background: accent, color: 'white', fontWeight: 700, cursor: 'pointer' }}>{saving ? 'Uploading...' : 'Save'}</button>
               </div>
             </motion.div>
           </motion.div>
@@ -959,6 +1079,103 @@ export default function Admin() {
               </div>
             </motion.div>
           </motion.div>
+        )}
+
+        {deleteTarget && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={(e) => { if (e.target === e.currentTarget) setDeleteTarget(null); }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.48)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+            <motion.div initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }} style={{ background: 'var(--surface-container-lowest)', padding: '1.6rem', borderRadius: '1rem', width: '100%', maxWidth: '25rem', boxShadow: '0 24px 60px rgba(0,0,0,0.28)', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                <span className="material-symbols-outlined" style={{ color: '#be2d06', fontSize: '1.4rem' }}>delete</span>
+                <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.12rem', margin: 0, color: 'var(--on-surface)' }}>
+                  Delete {deleteTarget.kind === 'memory' ? 'Memory' : 'Note'}?
+                </h3>
+              </div>
+              <p style={{ fontFamily: 'var(--font-body)', fontSize: '0.88rem', color: 'var(--on-surface-variant)', lineHeight: 1.45, margin: 0 }}>
+                Are you sure you want to permanently remove <strong>&ldquo;{deleteTarget.label}&rdquo;</strong>?
+              </p>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontFamily: 'var(--font-label)', fontSize: '0.82rem', color: 'var(--on-surface-variant)', cursor: 'pointer', userSelect: 'none' }}>
+                <input
+                  type="checkbox"
+                  checked={dontAskDelete}
+                  onChange={(e) => setDontAskDelete(e.target.checked)}
+                />
+                Don&apos;t ask me again on this device (reset anytime in Settings)
+              </label>
+              <div style={{ display: 'flex', gap: '0.6rem', marginTop: '0.25rem' }}>
+                <button type="button" onClick={() => setDeleteTarget(null)} style={{ flex: 1, padding: '0.65rem', border: '1.5px solid rgba(189,187,146,0.45)', borderRadius: '999px', background: 'transparent', fontFamily: 'var(--font-headline)', fontWeight: 700, cursor: 'pointer' }}>
+                  Cancel
+                </button>
+                <button type="button" onClick={confirmDeleteAction} style={{ flex: 1.15, padding: '0.65rem', border: 'none', borderRadius: '999px', background: '#be2d06', color: 'white', fontFamily: 'var(--font-headline)', fontWeight: 700, cursor: 'pointer' }}>
+                  Confirm Delete
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+
+        {showAddUser && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={(e) => { if (e.target === e.currentTarget) setShowAddUser(false); }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.48)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '1rem' }}>
+            <motion.div initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }} style={{ background: 'var(--surface-container-lowest)', padding: '1.75rem', borderRadius: '1rem', width: '100%', maxWidth: '26rem', boxShadow: '0 24px 60px rgba(0,0,0,0.28)', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+              <h3 style={{ fontFamily: 'var(--font-headline)', fontWeight: 800, fontSize: '1.15rem', margin: 0 }}>
+                {createdUserCmd ? 'User Added to Firestore!' : 'Add New User'}
+              </h3>
+              {createdUserCmd ? (
+                <>
+                  <p style={{ fontFamily: 'var(--font-body)', fontSize: '0.86rem', color: 'var(--on-surface-variant)', lineHeight: 1.5, margin: 0 }}>
+                    The account record is saved in Firestore. To create their <strong>Firebase Auth login &amp; PIN</strong> (keeping your Admin session safe and on the free plan), run this command locally and enter their PIN when prompted:
+                  </p>
+                  <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', background: 'var(--surface-container)', padding: '0.65rem 0.75rem', borderRadius: '0.55rem' }}>
+                    <code style={{ flex: 1, fontSize: '0.78rem', wordBreak: 'break-all', color: 'var(--on-surface)' }}>{createdUserCmd}</code>
+                    <button
+                      type="button"
+                      title="Copy command"
+                      onClick={() => { navigator.clipboard?.writeText(createdUserCmd); showToast('Command copied'); }}
+                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: accent, display: 'flex', padding: '0.15rem' }}
+                    >
+                      <span className="material-symbols-outlined" style={{ fontSize: '1.1rem' }}>content_copy</span>
+                    </button>
+                  </div>
+                  <button type="button" onClick={() => setShowAddUser(false)} style={{ width: '100%', padding: '0.68rem', border: 'none', borderRadius: '999px', background: accent, color: 'white', fontFamily: 'var(--font-headline)', fontWeight: 700, cursor: 'pointer' }}>
+                    Done
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label style={labelCss}>Login Nickname (lowercase, no spaces)</label>
+                    <input type="text" placeholder="e.g. grace" value={newUserForm.nickname} onChange={(e) => setNewUserForm({ ...newUserForm, nickname: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '') })} style={inputCss} />
+                  </div>
+                  <div>
+                    <label style={labelCss}>Display Name</label>
+                    <input type="text" placeholder="e.g. Grace" value={newUserForm.displayNickname} onChange={(e) => setNewUserForm({ ...newUserForm, displayNickname: e.target.value })} style={inputCss} />
+                  </div>
+                  <div>
+                    <label style={labelCss}>Role</label>
+                    <select value={newUserForm.role} onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value })} style={inputCss}>
+                      <option value="user">user</option>
+                      <option value="admin">admin</option>
+                    </select>
+                  </div>
+                  <p style={{ fontFamily: 'var(--font-label)', fontSize: '0.76rem', color: 'var(--on-surface-variant)', margin: 0, lineHeight: 1.45 }}>
+                    Creates the user record in Firestore immediately and gives you a one-line command to set their hashed PIN in Firebase Auth.
+                  </p>
+                  <div style={{ display: 'flex', gap: '0.6rem' }}>
+                    <button type="button" onClick={() => setShowAddUser(false)} style={{ flex: 1, padding: '0.65rem', border: '1.5px solid rgba(189,187,146,0.45)', borderRadius: '999px', background: 'transparent', fontWeight: 700, cursor: 'pointer' }}>Cancel</button>
+                    <button type="button" onClick={handleCreateUser} disabled={saving} style={{ flex: 1.2, padding: '0.65rem', border: 'none', borderRadius: '999px', background: accent, color: 'white', fontWeight: 700, cursor: 'pointer' }}>
+                      {saving ? 'Adding...' : 'Add User'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+
+        {showChangePin && (
+          <ChangePinModal
+            nickname={currentUser?.nickname}
+            onClose={() => setShowChangePin(false)}
+          />
         )}
 
         {pinTarget && (
