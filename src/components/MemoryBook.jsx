@@ -1438,8 +1438,8 @@ export function MemoryBookReader({
           W = sw * s;
           H = sh * s;
         } else {
-          W = Math.min(window.innerWidth * 0.84, 560);
-          H = Math.min(window.innerHeight * 0.46, 300);
+          W = Math.min(window.innerWidth * 0.86, 560);
+          H = Math.min(window.innerHeight * 0.62, 420);
           s = W / sw;
         }
 
