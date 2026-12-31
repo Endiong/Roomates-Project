@@ -402,12 +402,105 @@
 
 .lw-slot.text,
 .lw-slot.peer {
-  max-height: 44%;
-  overflow: hidden;
-  padding-top: calc(var(--u) * 0.9);
-  padding-right: calc(var(--u) * 0.6);
-  padding-bottom: calc(var(--u) * 0.5);
+  max-height: 45%;
+  overflow: visible;
+  padding-top: calc(var(--u) * 1.0);
+  padding-right: calc(var(--u) * 0.4);
+  padding-bottom: calc(var(--u) * 0.4);
   box-sizing: border-box;
+  width: 100%;
+}
+
+.lw-note-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  min-width: min(100%, calc(var(--u) * 16));
+  max-width: 100%;
+  max-height: 100%;
+  padding: calc(var(--u) * 0.85) calc(var(--u) * 1.15) calc(var(--u) * 0.78);
+  border-radius: calc(var(--u) * 0.45);
+  box-sizing: border-box;
+  rotate: var(--tilt, -0.7deg);
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(45, 32, 18, 0.16);
+}
+
+.lw-note-card.lw-tpl-torn {
+  border-radius: 0;
+  padding-left: calc(var(--u) * 2.1);
+  padding-top: calc(var(--u) * 1.15);
+  padding-bottom: calc(var(--u) * 1.0);
+}
+
+.lw-note-card.lw-tpl-receipt {
+  border-radius: 0;
+  padding-bottom: calc(var(--u) * 1.25);
+  font-family: 'Courier New', Courier, monospace;
+}
+
+.lw-note-card.lw-tpl-receipt .lw-written {
+  font-family: 'Courier New', Courier, monospace;
+  font-size: calc(var(--u) * 1.65);
+}
+
+.lw-note-card.lw-tpl-washi {
+  padding-top: calc(var(--u) * 1.05);
+  padding-bottom: calc(var(--u) * 1.05);
+}
+
+.lw-note-pin {
+  position: absolute;
+  top: calc(var(--u) * 0.28);
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(var(--u) * 0.82);
+  height: calc(var(--u) * 0.82);
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.lw-note-washi {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: calc(var(--u) * 0.55);
+  background-image: repeating-linear-gradient(90deg, transparent, transparent 8px, rgba(255, 255, 255, 0.35) 8px, rgba(255, 255, 255, 0.35) 10px);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.lw-note-washi.top {
+  top: 0;
+}
+
+.lw-note-washi.bottom {
+  bottom: 0;
+}
+
+.lw-z-card.is-text .lw-note-pin {
+  top: 8px;
+  width: 11px;
+  height: 11px;
+}
+
+.lw-z-card.is-text .lw-note-washi {
+  height: 7px;
+}
+
+.lw-z-card.is-text.lw-tpl-torn {
+  padding-left: 36px;
+  padding-top: 30px;
+}
+
+.lw-z-card.is-text.lw-tpl-receipt,
+.lw-z-card.is-text.lw-tpl-receipt .lw-z-field,
+.lw-z-card.is-text.lw-tpl-receipt .lw-z-readonly-text {
+  font-family: 'Courier New', Courier, monospace;
 }
 
 .lw-print {
@@ -544,23 +637,21 @@
 }
 
 .lw-written {
-  font-size: calc(var(--u) * 2.05);
+  font-size: calc(var(--u) * 1.98);
   line-height: 1.3;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   overflow: hidden;
   display: -webkit-box;
-  -webkit-line-clamp: 6;
+  -webkit-line-clamp: 5;
   -webkit-box-orient: vertical;
   min-height: 0;
-  margin-top: calc(var(--u) * 0.35);
+  margin-top: calc(var(--u) * 0.32);
   cursor: pointer;
 }
 
-.lw-peer-slip .lw-written {
-  font-size: calc(var(--u) * 1.92);
-  line-height: 1.3;
-  -webkit-line-clamp: 5;
+.lw-note-card .lw-cap {
+  margin-top: calc(var(--u) * 0.3);
 }
 
 .lw-firstline {
@@ -828,7 +919,9 @@
 
 .lw-z-card.is-text {
   background: #f4ecd8;
-  padding: 22px 26px;
+  padding: 26px 26px 22px;
+  overflow: hidden;
+  border-radius: 6px;
 }
 
 .lw-z-note {

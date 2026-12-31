@@ -89,6 +89,52 @@ const MONTHS = [
 ];
 const PAPER_RULES = ['dots', 'lines', 'grid', 'plain'];
 
+function getNoteTemplate(templateId) {
+  return TEXT_TEMPLATES.find((t) => t.id === templateId) || TEXT_TEMPLATES[0];
+}
+
+function getNoteTemplateInlineStyle(tpl, forZoom = false) {
+  const extra = tpl.extraStyle || {};
+  const style = {
+    backgroundColor: tpl.id === 'washi' ? 'rgba(250, 211, 253, 0.52)' : tpl.bg,
+  };
+  if (tpl.clipPath) {
+    style.clipPath = tpl.clipPath;
+    style.borderRadius = '0';
+  }
+  if (extra.boxShadow) style.boxShadow = extra.boxShadow;
+  if (extra.backgroundImage) style.backgroundImage = extra.backgroundImage;
+  if (extra.backgroundSize) style.backgroundSize = extra.backgroundSize;
+  if (extra.backgroundPositionY) style.backgroundPositionY = extra.backgroundPositionY;
+  if (extra.border) style.border = extra.border;
+  if (extra.fontFamily) style.fontFamily = extra.fontFamily;
+  if (forZoom && tpl.id === 'torn') {
+    style.paddingLeft = '36px';
+    style.paddingTop = '30px';
+  }
+  return style;
+}
+
+function decorateNoteDom(cardEl, tpl) {
+  const inline = getNoteTemplateInlineStyle(tpl, false);
+  Object.assign(cardEl.style, inline);
+  if (tpl.washiStrips) {
+    const topBar = document.createElement('div');
+    topBar.className = 'lw-note-washi top';
+    topBar.style.backgroundColor = `${tpl.border}88`;
+    const bottomBar = document.createElement('div');
+    bottomBar.className = 'lw-note-washi bottom';
+    bottomBar.style.backgroundColor = `${tpl.border}88`;
+    cardEl.append(topBar, bottomBar);
+  }
+  if (tpl.pinColor) {
+    const pin = document.createElement('div');
+    pin.className = 'lw-note-pin';
+    pin.style.background = tpl.pinColor;
+    cardEl.append(pin);
+  }
+}
+
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const lerp = (a, b, t) => a + (b - a) * t;
 const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -764,35 +810,45 @@ export function MemoryBookReader({
         }
         slot.append(print, cap);
       } else if (isPeerNote) {
-        const slip = document.createElement('div');
-        slip.className = 'lw-peer-slip';
-        slip.style.setProperty('--tilt', `${slotIdx % 2 === 0 ? -0.9 : 0.8}deg`);
+        const tpl = getNoteTemplate(entry.template);
+        const card = document.createElement('div');
+        card.className = `lw-note-card lw-tpl-${tpl.id}`;
+        card.style.setProperty('--tilt', `${TILTS[slotIdx % 4]}deg`);
+        decorateNoteDom(card, tpl);
         const cap = document.createElement('div');
         cap.className = 'lw-cap';
         cap.append(dateSpan);
         const by = document.createElement('span');
         by.className = 'lw-note';
+        by.style.color = tpl.accent || '#1d2440';
         by.textContent = `from ${(entry.author || '').toLowerCase()}`;
         cap.append(by);
         const written = document.createElement('div');
         written.className = 'lw-written';
         written.textContent = entry.text || '';
-        slip.append(cap, written);
-        slot.append(slip);
+        card.append(cap, written);
+        slot.append(card);
       } else {
+        const tpl = getNoteTemplate(entry.template);
+        const card = document.createElement('div');
+        card.className = `lw-note-card lw-tpl-${tpl.id}`;
+        card.style.setProperty('--tilt', `${TILTS[slotIdx % 4]}deg`);
+        decorateNoteDom(card, tpl);
         const cap = document.createElement('div');
         cap.className = 'lw-cap';
         cap.append(dateSpan);
         if (entry.caption) {
           const title = document.createElement('span');
           title.className = 'lw-note';
+          title.style.color = tpl.accent || '#1d2440';
           title.textContent = entry.caption;
           cap.append(title);
         }
         const written = document.createElement('div');
         written.className = 'lw-written';
         written.textContent = entry.text || '';
-        slot.append(cap, written);
+        card.append(cap, written);
+        slot.append(card);
       }
       page.append(slot);
     });
@@ -1298,59 +1354,76 @@ export function MemoryBookReader({
 
   const closeBook = useCallback(async () => {
     const e = engRef.current;
-    if (e.state !== 'open') {
+    if (e.state !== 'open' || !e.meta) {
       liveRef.current.onBack?.();
       return;
     }
     liveRef.current.setShowLook(false);
     await settled();
     e.hoverStart = 0;
-    const from = e.t;
     e.state = 'moving';
-    bookRef.current?.classList.add('busy');
 
-    // Step 1: Close the open diary cleanly (cover swings shut back onto the desk)
-    await tween(820, (k) => {
-      if (!e.mounted) return;
-      e.t = lerp(from, 0, k);
-      drawBook();
-    });
-    e.t = 0;
-    e.state = 'shut';
-    drawBook();
-
-    // Step 2: Zoom the shut book straight into that roommate's exact spot on the shelf!
+    // Quietly bring the shelf card into view while the dark desk still hides the page behind it
     const targetEl = liveRef.current.getShelfTarget?.();
-    if (targetEl && bookRef.current && e.mounted) {
-      try {
-        targetEl.scrollIntoView({ behavior: 'instant', block: 'center' });
-      } catch {
-        targetEl.scrollIntoView({ block: 'center' });
-      }
-      const tr = targetEl.getBoundingClientRect();
-      const br = bookRef.current.getBoundingClientRect();
-      if (tr.width > 10 && br.width > 10) {
-        const dx = tr.left + tr.width / 2 - (br.left + br.width / 2);
-        const dy = tr.top + tr.height / 2 - (br.top + br.height / 2);
-        const targetScale = clamp(Math.min(tr.width / (br.width * 0.62), tr.height / (br.height * 0.68)), 0.16, 1.2);
-        await tween(480, (k) => {
-          if (!e.mounted) return;
-          const ev = easeInOutCubic(k);
-          if (deskBgRef.current) deskBgRef.current.style.opacity = String(1 - ev);
-          if (dimRef.current) dimRef.current.style.opacity = '0';
-          if (topbarRef.current) topbarRef.current.style.opacity = String(1 - clamp(k / 0.45));
-          if (bottomNavRef.current) bottomNavRef.current.style.opacity = String(1 - clamp(k / 0.45));
-          if (bookRef.current) {
-            bookRef.current.style.transformOrigin = '50% 50%';
-            bookRef.current.style.transform = `translate(${dx * ev}px, ${dy * ev}px) scale(${lerp(1, targetScale, ev)})`;
-            bookRef.current.style.opacity = String(1 - clamp((k - 0.72) / 0.28));
-          }
-        });
+    if (targetEl) {
+      const r0 = targetEl.getBoundingClientRect();
+      if (r0.top < 0 || r0.bottom > window.innerHeight) {
+        try {
+          targetEl.scrollIntoView({ behavior: 'instant', block: 'center' });
+        } catch {
+          targetEl.scrollIntoView({ block: 'center' });
+        }
       }
     }
 
+    // Phase 1: Swing the cover shut straight-on to the flat front cover (f: 1 -> 0, keeping p = 1)
+    // No isometric tilt snap — flat cover.webp matches the shelf card identically!
+    const g = geometry();
+    const C = e.meta.cover;
+    const flat = flatRef.current;
+    const leaf = leafRef.current;
+    await tween(500, (k) => {
+      if (!e.mounted || !flat || !leaf) return;
+      const f = 1 - sineInOut(k);
+      flat.style.transform = `translate(${g.slide0 * (1 - f)}px, 0px)`;
+      leaf.style.transform = `rotateY(${-180 * f}deg)`;
+      leaf.style.setProperty('--shade', (1 - Math.sin(Math.PI * f) * 0.3).toFixed(3));
+      if (tailShutRef.current) tailShutRef.current.style.opacity = String(1 - clamp(f / 0.22));
+      flat.style.setProperty('--tail', String(clamp((f - 0.5) / 0.4)));
+      if (topbarRef.current) topbarRef.current.style.opacity = String(1 - clamp(k / 0.55));
+      if (bottomNavRef.current) bottomNavRef.current.style.opacity = String(1 - clamp(k / 0.55));
+    });
+
+    // Phase 2: Glide & scale the exact flat cover.webp pixel-for-pixel into that roommate's shelf slot
+    if (targetEl && flat && e.mounted) {
+      const tr = targetEl.getBoundingClientRect();
+      const closedCenterX = g.oL + g.slide0 + g.dx + (C.closed.x + C.closed.w / 2) * g.W;
+      const closedCenterY = g.oT + (C.closed.y + C.closed.h / 2) * g.H;
+      const closedW = C.closed.w * g.W;
+      const closedH = C.closed.h * g.H;
+      const originX = g.dx + (C.closed.x + C.closed.w / 2) * g.W;
+      const originY = (C.closed.y + C.closed.h / 2) * g.H;
+      const targetScale = clamp(Math.min(tr.width / closedW, tr.height / closedH), 0.14, 1.2);
+      const dx = tr.left + tr.width / 2 - closedCenterX;
+      const dy = tr.top + tr.height / 2 - closedCenterY;
+      // Cover image area only — keep the cover crisp while fading desk behind it
+      flat.style.transformOrigin = `${originX}px ${originY}px`;
+      await tween(420, (k) => {
+        if (!e.mounted) return;
+        const ev = easeInOutCubic(k);
+        flat.style.transform = `translate(${g.slide0 + dx * ev}px, ${dy * ev}px) scale(${lerp(1, targetScale, ev)})`;
+        flat.style.opacity = String(1 - clamp((k - 0.78) / 0.22));
+        if (deskBgRef.current) deskBgRef.current.style.opacity = String(1 - ev);
+        if (dimRef.current) dimRef.current.style.opacity = String(0.5 * (1 - ev));
+      });
+    } else if (e.mounted) {
+      await tween(260, (k) => {
+        if (deskRef.current) deskRef.current.style.opacity = String(1 - k);
+      });
+    }
+
     if (e.mounted) liveRef.current.onBack?.();
-  }, [settled, drawBook]);
+  }, [settled, geometry]);
 
   const stepPage = useCallback(
     (dir) => {
@@ -1414,7 +1487,7 @@ export function MemoryBookReader({
 
         const isPeerNote = entry._entryType === 'peerNote';
         const isPhoto = entry._entryType === 'memory' && entry.type === 'photo' && !!entry.photoUrl;
-        const srcEl = slot.querySelector(isPhoto ? '.lw-print' : '.lw-written');
+        const srcEl = slot.querySelector(isPhoto ? '.lw-print' : '.lw-note-card, .lw-written');
         if (!srcEl) return;
 
         const isAuthor = user?.nickname === entry.authorNickname;
@@ -1444,7 +1517,7 @@ export function MemoryBookReader({
         }
 
         const to = { x: window.innerWidth / 2, y: window.innerHeight / 2 - (isPhoto ? 44 : 0) };
-        const tilt = isPhoto ? parseFloat(srcEl.style.getPropertyValue('--tilt')) || 0 : 0;
+        const tilt = parseFloat(srcEl.style.getPropertyValue('--tilt')) || 0;
         const padLeft = isPhoto ? parseFloat(getComputedStyle(srcEl).paddingLeft) * s : 0;
 
         zoomRef.current = {
@@ -1753,7 +1826,7 @@ export function MemoryBookReader({
         return;
       }
       const slot = target.closest?.('.lw-slot[data-id]');
-      if (slot && target.closest?.('.lw-print, .lw-cap, .lw-written, .lw-peer-slip')) {
+      if (slot && target.closest?.('.lw-print, .lw-cap, .lw-written, .lw-note-card')) {
         openZoom(slot.dataset.id);
         return;
       }
@@ -2171,10 +2244,25 @@ export function MemoryBookReader({
       )}
 
       {/* Exact Little Wins zoom.js look-closer overlay */}
-      {zoomState && (
+      {zoomState && (() => {
+        const noteTpl = !zoomState.isPhoto ? getNoteTemplate(zoomState.entry.template) : null;
+        return (
         <div className="lw-zoom">
           <div ref={zDimRef} className="lw-z-dim" onClick={() => closeZoom(true)} />
-          <div ref={zCardRef} className={`lw-z-card${zoomState.isPhoto ? '' : ' is-text'}`}>
+          <div
+            ref={zCardRef}
+            className={`lw-z-card${zoomState.isPhoto ? '' : ` is-text lw-tpl-${noteTpl.id}`}`}
+            style={!zoomState.isPhoto && noteTpl ? getNoteTemplateInlineStyle(noteTpl, true) : undefined}
+          >
+            {!zoomState.isPhoto && noteTpl?.washiStrips && (
+              <>
+                <div className="lw-note-washi top" style={{ backgroundColor: `${noteTpl.border}88` }} />
+                <div className="lw-note-washi bottom" style={{ backgroundColor: `${noteTpl.border}88` }} />
+              </>
+            )}
+            {!zoomState.isPhoto && noteTpl?.pinColor && (
+              <div className="lw-note-pin" style={{ background: noteTpl.pinColor }} />
+            )}
             {zoomState.isPhoto && (
               <img
                 src={optimizeCloudinaryUrl(zoomState.entry.photoUrl, 1600)}
@@ -2292,7 +2380,8 @@ export function MemoryBookReader({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       <AnimatePresence>
         {showWriteNote && (
